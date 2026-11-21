@@ -5,10 +5,7 @@
     'use strict';
 
     const STORAGE_KEY = 'biisi_jeopardy_team';
-    const TEAM_COLORS = [
-        '#E8C568', '#68B5E8', '#E57A84', '#5CC29F',
-        '#AD8CE8', '#E89B68', '#64C4BC', '#E38AB8'
-    ];
+    let teamColors = (window.BiisiRealtime && window.BiisiRealtime.TEAM_COLORS) || ['#E8C568'];
 
     const ICONS = {
         wait: '<svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>',
@@ -23,7 +20,7 @@
     let currentState = null;
     let savedTeam = loadSavedTeam();
     let pendingReconnectId = savedTeam?.team_id || null;
-    let selectedColor = savedTeam?.team_color || TEAM_COLORS[0];
+    let selectedColor = savedTeam?.team_color || teamColors[0];
     let clockOffsetMs = 0;
     let buzzInFlight = false;
     let canBuzzNow = false;
@@ -97,7 +94,7 @@
         savedTeam = {
             team_id: team.id,
             team_name: team.name,
-            team_color: team.color || TEAM_COLORS[0]
+            team_color: team.color || teamColors[0]
         };
         pendingReconnectId = team.id;
         try {
@@ -117,20 +114,9 @@
     }
 
     function parseTimestampMs(val) {
-        if (val === null || val === undefined || val === '') return null;
-        if (typeof val === 'number') {
-            if (!Number.isFinite(val)) return null;
-            return val > 1e12 ? val : val * 1000;
-        }
-        if (typeof val === 'string') {
-            const num = Number(val);
-            if (Number.isFinite(num) && val.trim() !== '') {
-                return num > 1e12 ? num : num * 1000;
-            }
-            const parsed = Date.parse(val);
-            return Number.isFinite(parsed) ? parsed : null;
-        }
-        return null;
+        return window.BiisiRealtime && typeof window.BiisiRealtime.parseServerTimeMs === 'function'
+            ? window.BiisiRealtime.parseServerTimeMs(val)
+            : null;
     }
 
     function showToast(message, variant = 'info') {
@@ -153,66 +139,44 @@
     }
 
     async function apiRequest(path, method = 'POST', payload = undefined, { allowRejected = false } = {}) {
-        const realtime = window.BiisiRealtime;
-        const options = { method };
-        if (payload !== undefined) {
-            options.body = JSON.stringify(payload);
-        }
+        return window.BiisiRealtime.requestJson(path, method, payload, { allowRejected });
+    }
 
-        let result;
-        if (realtime && typeof realtime.apiFetch === 'function') {
-            result = await realtime.apiFetch(path, options);
-        } else {
-            const base = realtime && typeof realtime.getApiBase === 'function' ? realtime.getApiBase() : '';
-            const res = await fetch(`${base}${path}`, {
-                method,
-                headers: { 'Content-Type': 'application/json' },
-                body: options.body
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok && !(allowRejected && data && data.accepted !== undefined)) {
-                throw new Error(data.error || data.message || `Virhe (${res.status})`);
-            }
-            result = data;
-        }
-
-        if (result instanceof Response) {
-            const data = await result.json().catch(() => ({}));
-            if (!result.ok && !(allowRejected && data && data.accepted !== undefined)) {
-                throw new Error(data.error || data.message || `Virhe (${result.status})`);
-            }
-            result = data;
-        }
-
-        if (result && typeof result === 'object' && result.ok === false) {
-            if (!(allowRejected && result.accepted !== undefined && result.status !== 0)) {
-                throw new Error(result.error || result.message || 'Pyynnön suoritus epäonnistui. Tarkista Wi-Fi-yhteys ja yritä uudelleen.');
-            }
-        }
-        return result;
+    function syncJoinSwatches() {
+        const norm = String(selectedColor || '').toLowerCase();
+        els.joinColorSwatches.querySelectorAll('.swatch-btn').forEach((btn) => {
+            const active = btn.dataset.color.toLowerCase() === norm;
+            btn.classList.toggle('is-selected', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
     }
 
     function renderJoinSwatches() {
-        els.joinColorSwatches.innerHTML = TEAM_COLORS.map((color) => {
-            const active = color.toLowerCase() === String(selectedColor || '').toLowerCase();
-            return `
+        const colorsKey = teamColors.join(',');
+        if (els.joinColorSwatches._colorsKey !== colorsKey) {
+            els.joinColorSwatches._colorsKey = colorsKey;
+            els.joinColorSwatches.innerHTML = teamColors.map((color) => `
                 <button
                     type="button"
-                    class="swatch-btn swatch-btn--lg ${active ? 'is-selected' : ''}"
+                    class="swatch-btn swatch-btn--lg"
                     data-color="${color}"
                     style="--swatch-color: ${color};"
                     aria-label="Väri ${color}"
-                    aria-pressed="${active ? 'true' : 'false'}"
+                    aria-pressed="false"
                 ></button>
-            `;
-        }).join('');
+            `).join('');
 
-        els.joinColorSwatches.querySelectorAll('.swatch-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                selectedColor = btn.dataset.color;
-                renderJoinSwatches();
-            });
-        });
+            if (!els.joinColorSwatches._swatchBound) {
+                els.joinColorSwatches._swatchBound = true;
+                els.joinColorSwatches.addEventListener('click', (e) => {
+                    const btn = e.target.closest('.swatch-btn');
+                    if (!btn) return;
+                    selectedColor = btn.dataset.color;
+                    syncJoinSwatches();
+                });
+            }
+        }
+        syncJoinSwatches();
     }
 
     function showJoinScreen(prefillName = '', prefillColor = '') {
@@ -506,13 +470,25 @@
         }
     }
 
-    function applyState(state) {
+    function applyState(state, meta) {
         if (!state) return;
         currentState = state;
 
-        const serverNowMs = parseTimestampMs(state.server_now);
-        if (serverNowMs !== null) {
-            clockOffsetMs = serverNowMs - Date.now();
+        if (Array.isArray(state.team_colors) && state.team_colors.length) {
+            const incomingKey = state.team_colors.join(',');
+            if (incomingKey !== teamColors.join(',')) {
+                teamColors = state.team_colors.slice();
+                renderJoinSwatches();
+            }
+        }
+
+        if (meta && typeof meta.clockOffsetMs === 'number' && Number.isFinite(meta.clockOffsetMs)) {
+            clockOffsetMs = meta.clockOffsetMs;
+        } else {
+            const serverNowMs = parseTimestampMs(state.server_now);
+            if (serverNowMs !== null) {
+                clockOffsetMs = serverNowMs - Date.now();
+            }
         }
 
         if (!savedTeam?.team_id) {
@@ -676,9 +652,9 @@
         if (window.BiisiRealtime && typeof window.BiisiRealtime.connect === 'function') {
             window.BiisiRealtime.connect({
                 view: 'public',
-                onState: (state) => {
+                onState: (state, meta) => {
                     updateConnectionDot('connected');
-                    applyState(state);
+                    applyState(state, meta);
                 },
                 onStatus: (status) => {
                     updateConnectionDot(status);

@@ -67,22 +67,9 @@
     }
 
     function parseServerTimeMs(val) {
-        if (val === null || val === undefined || val === '') return NaN;
-        if (typeof val === 'number') {
-            if (!Number.isFinite(val)) return NaN;
-            return val < 1e12 ? val * 1000 : val;
-        }
-        if (typeof val === 'string') {
-            var trimmed = val.trim();
-            if (!trimmed) return NaN;
-            if (/^\d+(\.\d+)?$/.test(trimmed)) {
-                var num = Number(trimmed);
-                return num < 1e12 ? num * 1000 : num;
-            }
-            var parsed = Date.parse(trimmed);
-            return Number.isFinite(parsed) ? parsed : NaN;
-        }
-        return NaN;
+        return global.BiisiRealtime && typeof global.BiisiRealtime.parseServerTimeMs === 'function'
+            ? global.BiisiRealtime.parseServerTimeMs(val)
+            : null;
     }
 
     function formatNumber(n) {
@@ -904,6 +891,11 @@
 
         renderScoreboard(state);
         lastPhase = phase;
+        if (phase === 'clue') {
+            startAnimationLoop();
+        } else {
+            stopAnimationLoop();
+        }
 
         // Audio & SFX synchronization
         handleSfxEvent(state, isInitialSnapshot);
@@ -913,24 +905,41 @@
     }
 
     /* ======================================================================
-       60fps Animation Loop (Visualizer + Countdown)
+       60fps Animation Loop (Visualizer + Countdown — active in clue phase)
        ====================================================================== */
 
+    var animFrameId = null;
+
     function animationFrameLoop() {
-        if (currentState && currentState.phase === 'clue' && currentState.active_clue) {
-            var st = currentState.active_clue.status;
-            if (st === 'ready' || st === 'playing' || st === 'awaiting_resume') {
-                if (global.BiisiAudio && vizBars.length > 0) {
-                    var levels = global.BiisiAudio.getVisualizerLevels(vizBars.length);
-                    for (var i = 0; i < vizBars.length; i++) {
-                        vizBars[i].style.transform = 'scaleY(' + levels[i].toFixed(3) + ')';
-                    }
-                }
-            } else if (st === 'buzzed') {
-                updateCountdownFrame();
-            }
+        animFrameId = null;
+        if (!currentState || currentState.phase !== 'clue' || !currentState.active_clue) {
+            return;
         }
-        global.requestAnimationFrame(animationFrameLoop);
+        var st = currentState.active_clue.status;
+        if (st === 'ready' || st === 'playing' || st === 'awaiting_resume') {
+            if (global.BiisiAudio && vizBars.length > 0) {
+                var levels = global.BiisiAudio.getVisualizerLevels(vizBars.length);
+                for (var i = 0; i < vizBars.length; i++) {
+                    vizBars[i].style.transform = 'scaleY(' + levels[i].toFixed(3) + ')';
+                }
+            }
+        } else if (st === 'buzzed') {
+            updateCountdownFrame();
+        }
+        animFrameId = global.requestAnimationFrame(animationFrameLoop);
+    }
+
+    function startAnimationLoop() {
+        if (animFrameId === null) {
+            animFrameId = global.requestAnimationFrame(animationFrameLoop);
+        }
+    }
+
+    function stopAnimationLoop() {
+        if (animFrameId !== null) {
+            global.cancelAnimationFrame(animFrameId);
+            animFrameId = null;
+        }
     }
 
     /* ======================================================================
@@ -964,8 +973,6 @@
                 onStatus: updateSyncStatus
             });
         }
-
-        global.requestAnimationFrame(animationFrameLoop);
     }
 
     if (document.readyState === 'loading') {

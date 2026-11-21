@@ -132,11 +132,11 @@ def create_app(
 
     @app.get("/host")
     def page_host() -> str:
-        return render_template("host.html", lan_ip=get_lan_ip(), port=_resolve_port(app))
+        return render_template("host.html")
 
     @app.get("/play")
     def page_play() -> str:
-        return render_template("play.html", lan_ip=get_lan_ip(), port=_resolve_port(app))
+        return render_template("play.html")
 
     # ------------------------------------------------------------------
     # Public & SSE API routes
@@ -396,11 +396,12 @@ def create_app(
 
     @app.post("/api/host/generate-board")
     def api_host_generate_board() -> Response:
+        scanned = engine.scan_audio_files(BASE_DIR)
         return jsonify(
             {
                 "ok": True,
-                "board": engine.generate_board_draft(BASE_DIR),
-                "files": engine.scan_audio_files(BASE_DIR),
+                "board": engine.generate_board_draft(BASE_DIR, scanned_files=scanned),
+                "files": scanned,
             }
         )
 

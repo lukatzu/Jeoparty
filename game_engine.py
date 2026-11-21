@@ -583,6 +583,20 @@ class GameEngine:
                 return candidate
         raise FileNotFoundError("Äänitiedostoa ei löytynyt levyltä.")
 
+    def _get_cached_duration(self, file_path: Path) -> float | None:
+        """Return cached WAV duration for file_path, refreshing when mtime changes."""
+        try:
+            mtime = file_path.stat().st_mtime_ns
+        except OSError:
+            return None
+        key = str(file_path)
+        cached = self._duration_cache.get(key)
+        if cached is not None and cached[0] == mtime:
+            return cached[1]
+        dur = _probe_audio_duration_sec(file_path)
+        self._duration_cache[key] = (mtime, dur)
+        return dur
+
     def _resolve_clue_duration_locked(self, audio: dict[str, Any] | None) -> float | None:
         """Resolve clue playback duration in seconds using WAV headers or demo end_sec."""
         if not audio:
@@ -600,14 +614,7 @@ class GameEngine:
                 candidate = self._resolve_audio_candidate(root, raw_src)
             except (FileNotFoundError, ValueError):
                 continue
-            mtime = candidate.stat().st_mtime_ns
-            key = str(candidate)
-            cached = self._duration_cache.get(key)
-            if cached is not None and cached[0] == mtime:
-                return cached[1]
-            dur = _probe_audio_duration_sec(candidate)
-            self._duration_cache[key] = (mtime, dur)
-            return dur
+            return self._get_cached_duration(candidate)
         return None
 
     def _current_audio_position_locked(self, now: float | None = None) -> float:
@@ -797,6 +804,7 @@ class GameEngine:
                 "max_clue_value": self._board["max_clue_value"],
                 "tv_audio_ready": self._tv_audio_ready,
                 "settings": copy.deepcopy(self._settings),
+                "team_colors": list(TEAM_COLORS),
                 "teams": teams_out,
                 "board_control_team_id": self._board_control_team_id,
                 "played_clue_ids": list(self._played_clue_ids),
@@ -858,7 +866,7 @@ class GameEngine:
                     folder_label,
                     file_path.stem,
                 )
-                dur = _probe_audio_duration_sec(file_path)
+                dur = self._get_cached_duration(file_path)
                 results.append(
                     {
                         "path": rel_path,
@@ -886,11 +894,15 @@ class GameEngine:
             handle.flush()
         os.replace(temp_path, self._board_path)
 
-    def generate_board_draft(self, base_dir: Path) -> dict[str, Any]:
+    def generate_board_draft(
+        self,
+        base_dir: Path,
+        scanned_files: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         """Ensure music/ exists and generate a board draft from local tracks or demo starter."""
         resolved_base = Path(base_dir).resolve()
         (resolved_base / "music").mkdir(parents=True, exist_ok=True)
-        scanned = self.scan_audio_files(resolved_base)
+        scanned = scanned_files if scanned_files is not None else self.scan_audio_files(resolved_base)
         return copy.deepcopy(serialize_board_for_disk(build_board_from_scanned_files(scanned)))
 
     def get_board_config(self) -> dict[str, Any]:

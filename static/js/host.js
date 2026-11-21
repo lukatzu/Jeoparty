@@ -4,10 +4,7 @@
 (function () {
     'use strict';
 
-    const TEAM_COLORS = [
-        '#E8C568', '#68B5E8', '#E57A84', '#5CC29F',
-        '#AD8CE8', '#E89B68', '#64C4BC', '#E38AB8'
-    ];
+    let teamColors = (window.BiisiRealtime && window.BiisiRealtime.TEAM_COLORS) || ['#E8C568'];
 
     const STATUS_LABELS = {
         daily_double_wager: 'Tuplapotti: Panos',
@@ -26,9 +23,11 @@
 
     let currentState = null;
     let clockOffsetMs = 0;
-    let selectedNewColor = TEAM_COLORS[0];
-    let selectedEditColor = TEAM_COLORS[0];
+    let selectedNewColor = teamColors[0];
+    let selectedEditColor = teamColors[0];
     let lastWagerClueId = null;
+    let lastBoardSignature = '';
+    let lastTeamsSignature = '';
     let lastEventsSignature = '';
     let isDraggingVolume = false;
     let isDraggingSeek = false;
@@ -205,20 +204,9 @@
     }
 
     function parseTimestampMs(val) {
-        if (val === null || val === undefined || val === '') return null;
-        if (typeof val === 'number') {
-            if (!Number.isFinite(val)) return null;
-            return val > 1e12 ? val : val * 1000;
-        }
-        if (typeof val === 'string') {
-            const num = Number(val);
-            if (Number.isFinite(num) && val.trim() !== '') {
-                return num > 1e12 ? num : num * 1000;
-            }
-            const parsed = Date.parse(val);
-            return Number.isFinite(parsed) ? parsed : null;
-        }
-        return null;
+        return window.BiisiRealtime && typeof window.BiisiRealtime.parseServerTimeMs === 'function'
+            ? window.BiisiRealtime.parseServerTimeMs(val)
+            : null;
     }
 
     function showToast(message, variant = 'info') {
@@ -231,44 +219,9 @@
     }
 
     async function apiRequest(path, method = 'POST', payload = undefined, { applyResponseState = true } = {}) {
-        const realtime = window.BiisiRealtime;
-        const options = { method };
-        if (payload !== undefined) {
-            options.body = JSON.stringify(payload);
-        }
-
-        let result;
-        if (realtime && typeof realtime.apiFetch === 'function') {
-            result = await realtime.apiFetch(path, options);
-        } else {
-            const base = realtime && typeof realtime.getApiBase === 'function' ? realtime.getApiBase() : '';
-            const res = await fetch(`${base}${path}`, {
-                method,
-                headers: { 'Content-Type': 'application/json' },
-                body: options.body
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-                throw new Error(data.error || data.message || `Virhe (${res.status})`);
-            }
-            result = data;
-        }
-
-        if (result instanceof Response) {
-            const data = await result.json().catch(() => ({}));
-            if (!result.ok) {
-                throw new Error(data.error || data.message || `Virhe (${result.status})`);
-            }
-            result = data;
-        }
-
-        if (result && typeof result === 'object') {
-            if (result.ok === false) {
-                throw new Error(result.error || result.message || 'Pyynnön suoritus epäonnistui. Tarkista yhteys palvelimeen ja yritä uudelleen.');
-            }
-            if (applyResponseState && result.state) {
-                applyState(result.state);
-            }
+        const result = await window.BiisiRealtime.requestJson(path, method, payload);
+        if (applyResponseState && result?.state) {
+            applyState(result.state);
         }
         return result;
     }
@@ -284,27 +237,45 @@
         }
     }
 
+    function syncSelectedSwatch(container, selectedColor) {
+        const norm = String(selectedColor || '').toLowerCase();
+        container.querySelectorAll('.swatch-btn').forEach((btn) => {
+            const active = btn.dataset.color.toLowerCase() === norm;
+            btn.classList.toggle('is-selected', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+
     function renderSwatches(container, selectedColor, onSelect) {
-        container.innerHTML = TEAM_COLORS.map((color) => {
-            const active = color.toLowerCase() === String(selectedColor || '').toLowerCase();
-            return `
+        container._onSelectColor = onSelect;
+        const colorsKey = teamColors.join(',');
+        if (container._colorsKey !== colorsKey) {
+            container._colorsKey = colorsKey;
+            container.innerHTML = teamColors.map((color) => `
                 <button
                     type="button"
-                    class="swatch-btn ${active ? 'is-selected' : ''}"
+                    class="swatch-btn"
                     data-color="${color}"
                     style="--swatch-color: ${color};"
                     aria-label="Väri ${color}"
-                    aria-pressed="${active ? 'true' : 'false'}"
+                    aria-pressed="false"
                 ></button>
-            `;
-        }).join('');
+            `).join('');
 
-        container.querySelectorAll('.swatch-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                onSelect(btn.dataset.color);
-                renderSwatches(container, btn.dataset.color, onSelect);
-            });
-        });
+            if (!container._swatchBound) {
+                container._swatchBound = true;
+                container.addEventListener('click', (e) => {
+                    const btn = e.target.closest('.swatch-btn');
+                    if (!btn) return;
+                    const chosen = btn.dataset.color;
+                    syncSelectedSwatch(container, chosen);
+                    if (typeof container._onSelectColor === 'function') {
+                        container._onSelectColor(chosen);
+                    }
+                });
+            }
+        }
+        syncSelectedSwatch(container, selectedColor);
     }
 
     function updateConnectionStatus(status) {
@@ -402,6 +373,17 @@
 
     function renderBoard(state) {
         const categories = state.categories || [];
+        const boardSig = JSON.stringify({
+            ctrl: state.board_control_team_id || null,
+            cats: categories.map((c) => [
+                c.id,
+                c.name,
+                (c.clues || []).map((cl) => [cl.id, cl.value, Boolean(cl.played), cl.daily_double, cl.artist, cl.title])
+            ])
+        });
+        if (boardSig === lastBoardSignature) return;
+        lastBoardSignature = boardSig;
+
         let totalClues = 0;
         let remainingClues = 0;
 
@@ -680,6 +662,17 @@
         const answeringTeamId = ac && (ac.status === 'buzzed' || (ac.is_daily_double && ac.status !== 'daily_double_wager' && ac.status !== 'revealed'))
             ? (ac.buzzed_team_id || ac.daily_double_team_id)
             : null;
+
+        const teamsSig = JSON.stringify({
+            phase: state.phase,
+            ctrl: state.board_control_team_id || null,
+            ans: answeringTeamId,
+            halfId: ac?.half_awarded_team_id || null,
+            locked: [...lockedIds],
+            teams: teams.map((t) => [t.id, t.name, t.color, t.score])
+        });
+        if (teamsSig === lastTeamsSignature) return;
+        lastTeamsSignature = teamsSig;
 
         els.sidebarTeamCount.textContent = String(teams.length);
 
@@ -1092,13 +1085,27 @@
         closeModal(els.boardEditorModal);
     }
 
-    function applyState(state) {
+    function applyState(state, meta) {
         if (!state) return;
         currentState = state;
 
-        const serverNowMs = parseTimestampMs(state.server_now);
-        if (serverNowMs !== null) {
-            clockOffsetMs = serverNowMs - Date.now();
+        if (Array.isArray(state.team_colors) && state.team_colors.length) {
+            const incomingKey = state.team_colors.join(',');
+            if (incomingKey !== teamColors.join(',')) {
+                teamColors = state.team_colors.slice();
+                renderSwatches(els.newTeamSwatches, selectedNewColor, (color) => {
+                    selectedNewColor = color;
+                });
+            }
+        }
+
+        if (meta && typeof meta.clockOffsetMs === 'number' && Number.isFinite(meta.clockOffsetMs)) {
+            clockOffsetMs = meta.clockOffsetMs;
+        } else {
+            const serverNowMs = parseTimestampMs(state.server_now);
+            if (serverNowMs !== null) {
+                clockOffsetMs = serverNowMs - Date.now();
+            }
         }
 
         renderHeader(state);
@@ -1323,11 +1330,9 @@
                 if (res.team?.color) {
                     usedColors.add(String(res.team.color).toLowerCase());
                 }
-                const nextColor = TEAM_COLORS.find((c) => !usedColors.has(c.toLowerCase())) || TEAM_COLORS[(TEAM_COLORS.indexOf(selectedNewColor) + 1) % TEAM_COLORS.length];
+                const nextColor = teamColors.find((c) => !usedColors.has(c.toLowerCase())) || teamColors[(teamColors.indexOf(selectedNewColor) + 1) % teamColors.length];
                 selectedNewColor = nextColor;
-                renderSwatches(els.newTeamSwatches, selectedNewColor, (color) => {
-                    selectedNewColor = color;
-                });
+                syncSelectedSwatch(els.newTeamSwatches, selectedNewColor);
             }
         });
 
@@ -1350,7 +1355,7 @@
                 els.editTeamIdInput.value = team.id;
                 els.editTeamNameInput.value = team.name;
                 els.editTeamScoreInput.value = String(team.score ?? 0);
-                selectedEditColor = team.color || TEAM_COLORS[0];
+                selectedEditColor = team.color || teamColors[0];
                 renderSwatches(els.editTeamSwatches, selectedEditColor, (color) => {
                     selectedEditColor = color;
                 });
@@ -1728,9 +1733,9 @@
         if (window.BiisiRealtime && typeof window.BiisiRealtime.connect === 'function') {
             window.BiisiRealtime.connect({
                 view: 'host',
-                onState: (state) => {
+                onState: (state, meta) => {
                     updateConnectionStatus('connected');
-                    applyState(state);
+                    applyState(state, meta);
                 },
                 onStatus: (status) => {
                     updateConnectionStatus(status);

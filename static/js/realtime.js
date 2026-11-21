@@ -9,6 +9,10 @@
     var STALE_LEADER_MS = 3500;
     var RECONNECT_BASE_MS = 1000;
     var RECONNECT_MAX_MS = 8000;
+    var TEAM_COLORS = [
+        '#E8C568', '#68B5E8', '#E57A84', '#5CC29F',
+        '#AD8CE8', '#E89B68', '#64C4BC', '#E38AB8'
+    ];
 
     function normalizeBase(raw) {
         if (typeof raw !== 'string') return '';
@@ -119,22 +123,38 @@
     }
 
     function parseServerTimeMs(val) {
-        if (val === null || val === undefined || val === '') return NaN;
+        if (val === null || val === undefined || val === '') return null;
         if (typeof val === 'number') {
-            if (!Number.isFinite(val)) return NaN;
-            return val < 1e12 ? val * 1000 : val;
+            if (!Number.isFinite(val)) return null;
+            return val > 1e12 ? val : val * 1000;
         }
         if (typeof val === 'string') {
             var trimmed = val.trim();
-            if (!trimmed) return NaN;
+            if (!trimmed) return null;
             if (/^\d+(\.\d+)?$/.test(trimmed)) {
                 var num = Number(trimmed);
-                return num < 1e12 ? num * 1000 : num;
+                return num > 1e12 ? num : num * 1000;
             }
             var parsed = Date.parse(trimmed);
-            return Number.isFinite(parsed) ? parsed : NaN;
+            return Number.isFinite(parsed) ? parsed : null;
         }
-        return NaN;
+        return null;
+    }
+
+    async function requestJson(path, method, payload, options) {
+        var opts = options || {};
+        var fetchOpts = { method: method || 'POST' };
+        if (payload !== undefined) {
+            fetchOpts.body = JSON.stringify(payload);
+        }
+        var result = await apiFetch(path, fetchOpts);
+        if (result && result.ok === false) {
+            var allowRejected = Boolean(opts.allowRejected) && result.accepted !== undefined && result.status !== 0;
+            if (!allowRejected) {
+                throw new Error(result.error || result.message || 'Pyynnön suoritus epäonnistui. Tarkista yhteys palvelimeen ja yritä uudelleen.');
+            }
+        }
+        return result;
     }
 
     function generateTabId() {
@@ -638,8 +658,11 @@
     }
 
     global.BiisiRealtime = {
+        TEAM_COLORS: TEAM_COLORS,
         getApiBase: getApiBase,
         apiFetch: apiFetch,
+        requestJson: requestJson,
+        parseServerTimeMs: parseServerTimeMs,
         connect: connect
     };
 })(window);
