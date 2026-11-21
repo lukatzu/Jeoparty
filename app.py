@@ -394,6 +394,16 @@ def create_app(
         raw_board = data.get("board", data)
         return _run_host_mutation(engine, lambda: {"board": engine.save_board_config(raw_board)})
 
+    @app.post("/api/host/generate-board")
+    def api_host_generate_board() -> Response:
+        return jsonify(
+            {
+                "ok": True,
+                "board": engine.generate_board_draft(BASE_DIR),
+                "files": engine.scan_audio_files(BASE_DIR),
+            }
+        )
+
     return app
 
 

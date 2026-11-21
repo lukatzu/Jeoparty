@@ -14,7 +14,12 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from board_loader import load_board, serialize_board_for_disk, validate_board_data
+from board_loader import (
+    build_board_from_scanned_files,
+    load_board,
+    serialize_board_for_disk,
+    validate_board_data,
+)
 
 TEAM_COLORS: list[str] = [
     "#E8C568",
@@ -127,12 +132,18 @@ class GameEngine:
         self._board_path = Path(board_path)
         self._state_path = Path(state_path)
         self._media_dir = Path(media_dir).resolve() if media_dir is not None else Path(__file__).resolve().parent
+        (self._media_dir / "music").mkdir(parents=True, exist_ok=True)
+        self._board_path.parent.mkdir(parents=True, exist_ok=True)
+
         self._lock = threading.RLock()
         self._duration_cache: dict[str, tuple[int, float | None]] = {}
         self._subscribers: dict[str, set[queue.Queue[str]]] = {
             "public": set(),
             "host": set(),
         }
+
+        if not self._board_path.exists():
+            self._auto_create_board_file()
 
         self._board: dict[str, Any] = load_board(self._board_path)
         self._clue_index: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
@@ -862,6 +873,25 @@ class GameEngine:
 
         results.sort(key=lambda item: (item["folder"].casefold(), item["filename"].casefold()))
         return results
+
+    def _auto_create_board_file(self) -> None:
+        """Create an initial board.json automatically from music/ files or the built-in starter."""
+        scanned = self.scan_audio_files(self._media_dir)
+        generated = serialize_board_for_disk(build_board_from_scanned_files(scanned))
+        self._board_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = self._board_path.with_suffix(".tmp")
+        with temp_path.open("w", encoding="utf-8") as handle:
+            json.dump(generated, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+        os.replace(temp_path, self._board_path)
+
+    def generate_board_draft(self, base_dir: Path) -> dict[str, Any]:
+        """Ensure music/ exists and generate a board draft from local tracks or demo starter."""
+        resolved_base = Path(base_dir).resolve()
+        (resolved_base / "music").mkdir(parents=True, exist_ok=True)
+        scanned = self.scan_audio_files(resolved_base)
+        return copy.deepcopy(serialize_board_for_disk(build_board_from_scanned_files(scanned)))
 
     def get_board_config(self) -> dict[str, Any]:
         """Return a deep copy of the editable board configuration."""

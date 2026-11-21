@@ -19,7 +19,7 @@ Interaktiivinen, TV-ohjelman henkeen viimeistelty musiikkitietovisa lähiverkkoo
 3. **Juontajan ohjauspaneeli (`/host`)**
    - Avataan juontajan omalle laitteelle (läppäri, tabletti tai puhelin).
    - **Pelilaudan peili & spoilerit:** Näet jokaisen laatan artistin, kappaleen, vuoden ja vihjeen etukäteen.
-   - **Pelilaudan ja kappaleiden muokkain (`Muokkaa lautaa`):** Luo ja muokkaa kategorioita, pistetasoja ja Tuplapotti-laattoja suoraan selaimessa, valitse äänitiedosto automaattisesti skannatusta `music/`-kansiosta, esikuuntele kappale omalla laitteellasi, aseta alkuhetki (`start_sec`) esikuuntelukohdasta ja tallenna muutokset suoraan tiedostoon `data/board.json`.
+   - **Pelilaudan ja kappaleiden muokkain (`Muokkaa lautaa`):** Luo ja muokkaa kategorioita, pistetasoja ja Tuplapotti-laattoja suoraan selaimessa, luo uusi lauta yhdellä klikkauksella (**Luo lauta musiikkikansiosta**), esikuuntele kappale omalla laitteellasi, aseta alkuhetki (`start_sec`) esikuuntelukohdasta ja tallenna muutokset suoraan tiedostoon `data/board.json`.
    - **TV-ääniohjaus, aikajana & pikakelaus:** Käynnistä (`Soita / Jatka`), tauota (`Tauko`), aloita alusta (`Alusta`), pysäytä (`Seis`), hyppää **`-10 s`**, **`+15 s (Kertosäe)`** tai **`+30 s`**, vedä toistokohdan liukusäädintä ja säädä äänenvoimakkuutta etänä.
    - **Tuomarointi & tiimien hallinta:** Tuomitse vastaukset (`OIKEIN`, `PUOLIKAS`, `VÄÄRIN`), hallitse Tuplapotti-panoksia, vaihda pelivuoroa (`Vuoro`) ja muokkaa pisteitä tai asetuksia lennossa.
 
@@ -40,12 +40,16 @@ Varmista, että koneella on asennettuna **Python 3.10+**.
 # 1. Kloonaa projekti tai siirry projektikansioon
 cd biisi-jeopardy
 
-# 2. Asenna tarvittavat riippuvuudet (Flask)
+# 2. Asenna riippuvuudet (Flask)
 pip install -r requirements.txt
 
 # 3. Käynnistä palvelin
 python app.py
 ```
+
+Ensimmäisellä käynnistyksellä palvelin **luo automaattisesti** kansiot `music/` ja `data/` sekä alustavan pelilaudan `data/board.json`:
+- Jos `music/`-kansiossa on jo musiikkitiedostoja, lauta luodaan suoraan niiden pohjalta.
+- Jos `music/` on tyhjä, luodaan valmis 5×5-aloituslauta sisäisellä syntetisaattorilla, jotta peli toimii heti kloonauksen jälkeen.
 
 Palvelin käynnistyy oletuksena porttiin `5000` (`PORT`-ympäristömuuttujalla vaihdettavissa) ja tulostaa konsoliin lähiverkon osoitteet (`/`, `/tv`, `/host`, `/play`).
 
@@ -61,24 +65,25 @@ Palvelin käynnistyy oletuksena porttiin `5000` (`PORT`-ympäristömuuttujalla v
 
 ---
 
-## Omien kappaleiden lisääminen (`music/` & `data/board.json`)
+## Omien kappaleiden lisääminen (`music/` & pelilaudan muokkain)
 
-Kaikki musiikkitiedostot (`.wav`, `.mp3`, `.ogg`, `.m4a`, `.flac`, `.aac`, `.opus`, `.webm`) kuuluvat **`music/`**-kansioon (esimerkiksi albumeittain järjestettynä `music/Artisti - Albumi/01 - Kappale.wav` tai suoraan `music/Artisti - Kappale.mp3`).
+Kaikki paikalliset äänitiedostot (`.wav`, `.mp3`, `.ogg`, `.m4a`, `.flac`, `.aac`, `.opus`, `.webm`) sijoitetaan **`music/`**-kansioon (esimerkiksi albumeittain `music/Artisti - Albumi/01 - Kappale.wav` tai suoraan `music/Artisti - Kappale.mp3`).
 
-> **Huomio Git-käytöstä:** Projektin `.gitignore` sulkee automaattisesti pois kaikki `music/*`-tiedostot, äänipäätteet (`*.wav`, `*.mp3` jne.) sekä pelin ajonaikaisen tilatiedoston `data/state.json`. Vain koodi, pelilautamallit ja tyhjä `music/.gitkeep` tallentuvat Gitiin. Jos kloonaat projektin ilman paikallisia äänitiedostoja, voit pelata myös mukana tulevalla `data/board.demo.json`-syntetisaattorilaudalla (kopioi se tiedostoksi `data/board.json`) tai liittää omat biisisi `music/`-kansioon ja valita ne muokkaimessa.
+> **Huomio Git-käytöstä:** Projektin `.gitignore` sulkee pois kaikki generoituvat ja paikalliset tiedostot (`data/` eli `data/board.json` ja `data/state.json`, `music/` sekä äänitiedostot `*.wav`, `*.mp3` jne.). Näin Git-varasto sisältää pelkästään sovelluksen lähdekoodin ja tarvittavat kansiot luodaan automaattisesti käynnistyksessä.
 
-### Tapa A: Muokkaa pelilautaa suoraan selaimessa (suositeltu)
+### Tapa A: Muokkaa tai luo lauta selaimessa (suositeltu)
 
 1. Kopioi omat äänikansiot tai kappaleet kansioon `music/`.
 2. Avaa juontajan paneeli `/host` ja paina yläpalkista **Muokkaa lautaa**.
-3. Valitse haluamasi ruutu, valitse kappale **Äänitiedosto / lähde** -alasvetovalikosta (juontaja voi esikuunnella biisin ja poimia alkuhetken yhdellä napilla) ja paina **Tallenna pelilauta**. Muutokset tallentuvat tiedostoon `data/board.json` ja päivittyvät heti kaikille ruuduille.
+3. Paina **Luo lauta musiikkikansiosta** generoidaksesi 5×5-laudan automaattisesti `music/`-kansion kappaleista, tai muokkaa ruutuja yksitellen ja esikuuntele ne omalla laitteellasi.
+4. Paina **Tallenna pelilauta** — muutokset kirjoitetaan tiedostoon `data/board.json` ja päivittyvät heti kaikille laitteille.
 
 ### Tapa B: Muokkaa tiedostoa `data/board.json` käsin
 
 ```json
 "audio": {
   "type": "file",
-  "src": "music/Arctic Monkeys - AM/01 - Do I Wanna Know_.wav",
+  "src": "music/Artisti - Albumi/01 - Kappale.wav",
   "start_sec": 0,
   "end_sec": null
 }
@@ -86,13 +91,12 @@ Kaikki musiikkitiedostot (`.wav`, `.mp3`, `.ogg`, `.m4a`, `.flac`, `.aac`, `.opu
 
 - `type`: `"file"`, kun `src` osoittaa paikalliseen äänitiedostoon, tai `"demo"` sisäiselle Web Audio -syntetisaattorille.
 - `start_sec`: aloituskohta sekunteina (oletus `0`).
-- `end_sec`: lopetuskohta sekunteina tai `null`, jolloin koko kappale soi loppuun asti ilman 30 sekunnin katkaisua.
-- Julkinen näkymä (`/tv` ja `/play`) vastaanottaa suojatun reitin `/api/audio/<clue_id>`, joka suoratoistaa äänen HTTP `Range`-pyynnöillä vasta laatan ollessa aktiivinen tai paljastettu – tiedostonimet eivät vuoda pelaajille etukäteen.
-- Käsin tehdyt muutokset saa käyttöön painamalla `/host`-yläpalkista **Lataa lauta**.
+- `end_sec`: lopetuskohta sekunteina tai `null`, jolloin koko kappale soi loppuun asti ilman aikakatkaisua.
+- Julkinen näkymä (`/tv` ja `/play`) saa käyttöönsä vain suojatun reitin `/api/audio/<clue_id>`, joka suoratoistaa äänen HTTP `Range`-pyynnöillä vasta laatan ollessa aktiivinen tai paljastettu.
 
 ---
 
-## Pelin kulku ja pikakertaus juontajalle
+## Pelin kulku
 
 ```text
 [1. Aula]          Avaa /tv ja aktivoi äänet -> tiimit skannaavat QR-koodin tai avaavat /play
@@ -115,20 +119,15 @@ Kaikki musiikkitiedostot (`.wav`, `.mp3`, `.ogg`, `.m4a`, `.flac`, `.aac`, `.opu
 ```text
 biisi-jeopardy/
 ├── app.py               # Flask-palvelin, reitit, SSE-stream ja REST-rajapinnat
-├── board_loader.py      # board.json-lataus, skeemavalidointi ja normalisointi
+├── board_loader.py      # Lautamallit, musiikkigeneraattori ja skeemavalidointi
 ├── game_engine.py       # Säieturvallinen pelimoottori, kappaleskanneri ja tilakone
 ├── requirements.txt     # Python-riippuvuudet (Flask==3.1.2)
-├── music/               # Paikalliset äänitiedostot ja albumikansiot (ei Gitissä)
-│   └── .gitkeep
-├── data/
-│   ├── board.json       # Aktiivinen pelilauta
-│   └── board.demo.json  # Varmuuskopio sisäänrakennetusta demo-syntetisaattorilaudasta
 ├── static/
 │   ├── css/             # theme.css, tv.css, controls.css
 │   └── js/              # audio.js, host.js, play.js, tv.js, realtime.js, qrcode.js, launcher.js
 ├── templates/           # index.html, tv.html, host.html, play.html
 └── tests/
-    └── test_game.py     # Yksikkö-, API-, spoilerisuoja-, äänentoisto- ja tietoturvatestit
+    └── test_game.py     # Yksikkö-, API-, käynnistys-, spoilerisuoja- ja tietoturvatestit
 ```
 
 Aja automaattitestit juurikansiosta komennolla:

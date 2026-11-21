@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -198,6 +199,216 @@ def serialize_board_for_disk(board: dict[str, Any]) -> dict[str, Any]:
         "subtitle": board["subtitle"],
         "categories": board["categories"],
     }
+
+
+def build_default_starter_board() -> dict[str, Any]:
+    """Build a valid 5x5 built-in synth starter board when no local music files exist yet."""
+    starter_categories = [
+        (
+            "suomipop",
+            "SUOMIPOPIN KLASSIKOT",
+            [
+                ("Leevi and the Leavings", "Pohjois-Karjala", 1988, "Gösta Sundqvistin ikivihreä vuodelta 1988."),
+                ("J. Karjalainen", "Sankarit", 1992, "Kultajuhlien tunnusbiisi."),
+                ("Ultra Bra", "Sinä lähdit pois", 1997, "Torvisektiolla alkava läpimurtohitti."),
+                ("Tehosekoitin", "Asfaltti polttaa", 1999, "Kesäinen rockyhtyeen klassikko."),
+                ("PMMP", "Rusketusraidat", 2003, "Paulan ja Miran debyyttisingle."),
+            ],
+        ),
+        (
+            "ysari",
+            "90-LUVUN HITIT",
+            [
+                ("Haddaway", "What Is Love", 1993, "Eurodance-klassikko."),
+                ("Oasis", "Wonderwall", 1995, "Brittipopin kulmakivi."),
+                ("Darude", "Sandstorm", 1999, "Maailmankuulu suomalainen trance-hitti."),
+                ("Nirvana", "Smells Like Teen Spirit", 1991, "Grunge-aikakauden avausraita."),
+                ("Robbie Williams", "Angels", 1997, "Yhteislauluballadi."),
+            ],
+        ),
+        (
+            "kasari",
+            "80-LUVUN LEGENDAT",
+            [
+                ("a-ha", "Take On Me", 1985, "Korkea falsetti ja syntikkakoukku."),
+                ("Queen", "I Want to Break Free", 1984, "Synavetoinen klassikko."),
+                ("Toto", "Africa", 1982, "Ikoninen rumpukomppi ja kertosäe."),
+                ("Eurythmics", "Sweet Dreams (Are Made of This)", 1983, "Hypnoottinen bassosyntikka."),
+                ("Bon Jovi", "Livin' on a Prayer", 1986, "Talkbox-kitara ja areenrock."),
+            ],
+        ),
+        (
+            "rock",
+            "ROCK & INDIE",
+            [
+                ("Arctic Monkeys", "Do I Wanna Know?", 2013, "Raskas, hidas kitarariffi."),
+                ("The Killers", "Mr. Brightside", 2003, "Indiediskojen ikisuosikki."),
+                ("Queen", "Don't Stop Me Now", 1978, "Pianolla käynnistyvä energiapommi."),
+                ("The White Stripes", "Seven Nation Army", 2003, "Yksinkertainen ja tarttuva riffi."),
+                ("Muse", "Supermassive Black Hole", 2006, "Säröinen funk-rock-riffi."),
+            ],
+        ),
+        (
+            "elokuvat",
+            "ELOKUVA- & TV-SÄVELET",
+            [
+                ("Celine Dion", "My Heart Will Go On", 1997, "Titanic-elokuvan tunnari."),
+                ("Survivor", "Eye of the Tiger", 1982, "Rocky III -nyrkkeilyhitti."),
+                ("Ray Parker Jr.", "Ghostbusters", 1984, "Who you gonna call?"),
+                ("Kenny Loggins", "Danger Zone", 1986, "Top Gun -hävittäjäklassikko."),
+                ("Whitney Houston", "I Will Always Love You", 1992, "The Bodyguard -soundtrack."),
+            ],
+        ),
+    ]
+
+    categories: list[dict[str, Any]] = []
+    pattern = 0
+    for c_idx, (cat_id, cat_name, songs) in enumerate(starter_categories):
+        clues = []
+        for r_idx, (artist, title, year, hint) in enumerate(songs):
+            val = (r_idx + 1) * 100
+            clues.append(
+                {
+                    "id": f"{cat_id}_{val}",
+                    "value": val,
+                    "artist": artist,
+                    "title": title,
+                    "year": year,
+                    "hint": hint,
+                    "daily_double": (c_idx == 1 and r_idx == 2) or (c_idx == 3 and r_idx == 3),
+                    "audio": {
+                        "type": "demo",
+                        "src": "",
+                        "start_sec": 0,
+                        "end_sec": 30,
+                        "demo_pattern": pattern,
+                    },
+                }
+            )
+            pattern += 1
+        categories.append({"id": cat_id, "name": cat_name, "clues": clues})
+
+    return validate_board_data(
+        {
+            "title": "BIISI-JEOPARDY",
+            "subtitle": "Lisää omia kappaleita music/-kansioon ja muokkaa lautaa!",
+            "categories": categories,
+        }
+    )
+
+
+def _slugify_id(raw: str, fallback: str) -> str:
+    """Build a compact lowercase ASCII identifier from an arbitrary label."""
+    ascii_only = re.sub(r"[^a-z0-9]+", "_", raw.casefold()).strip("_")
+    return ascii_only[:24] or fallback
+
+
+def build_board_from_scanned_files(
+    files: list[dict[str, Any]],
+    title: str = "BIISI-JEOPARDY",
+) -> dict[str, Any]:
+    """Generate a valid normalized board from scanned music/ files, or demo board if empty."""
+    if not files:
+        return build_default_starter_board()
+
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for entry in files:
+        folder = str(entry.get("folder") or "Musiikki")
+        label = folder[len("music/") :] if folder.lower().startswith("music/") else folder
+        if label.casefold() in {"juuri", "music", ""}:
+            label = "Kappaleet"
+        grouped.setdefault(label, []).append(entry)
+
+    category_buckets: list[tuple[str, list[dict[str, Any]]]] = []
+    used_paths: set[str] = set()
+
+    for label in sorted(grouped.keys(), key=str.casefold):
+        if len(category_buckets) >= 5:
+            break
+        tracks = [t for t in grouped[label] if t["path"] not in used_paths][:5]
+        if tracks:
+            for t in tracks:
+                used_paths.add(t["path"])
+            category_buckets.append((label, tracks))
+
+    if len(category_buckets) < 5:
+        leftover = [f for f in files if f["path"] not in used_paths]
+        extra_idx = 1
+        while len(category_buckets) < 5 and leftover:
+            chunk = leftover[:5]
+            leftover = leftover[5:]
+            for t in chunk:
+                used_paths.add(t["path"])
+            label = f"LISÄRAIDAT {extra_idx}"
+            category_buckets.append((label, chunk))
+            extra_idx += 1
+
+    seen_cat_ids: set[str] = set()
+    seen_clue_ids: set[str] = set()
+    categories: list[dict[str, Any]] = []
+    total_clues = sum(len(tracks) for _, tracks in category_buckets)
+    dd_targets: set[tuple[int, int]] = set()
+    if total_clues >= 10 and len(category_buckets) >= 2:
+        dd_targets.add((0 if len(category_buckets) < 2 else 1, min(2, len(category_buckets[min(1, len(category_buckets) - 1)][1]) - 1)))
+        last_c = len(category_buckets) - 1
+        dd_targets.add((last_c, min(3, len(category_buckets[last_c][1]) - 1)))
+
+    pattern_idx = 0
+    for c_idx, (cat_label, tracks) in enumerate(category_buckets):
+        base_cat_id = _slugify_id(cat_label, f"kat_{c_idx + 1}")
+        cat_id = base_cat_id
+        suffix = 2
+        while cat_id in seen_cat_ids:
+            cat_id = f"{base_cat_id}_{suffix}"
+            suffix += 1
+        seen_cat_ids.add(cat_id)
+
+        clues = []
+        for r_idx, track in enumerate(tracks):
+            val = (r_idx + 1) * 100
+            base_cid = f"{cat_id}_{val}"
+            cid = base_cid
+            c_suf = 2
+            while cid in seen_clue_ids:
+                cid = f"{base_cid}_{c_suf}"
+                c_suf += 1
+            seen_clue_ids.add(cid)
+
+            clues.append(
+                {
+                    "id": cid,
+                    "value": val,
+                    "artist": str(track.get("guessed_artist") or "Tuntematon artisti"),
+                    "title": str(track.get("guessed_title") or track.get("filename") or "Kappale"),
+                    "year": None,
+                    "hint": "",
+                    "daily_double": (c_idx, r_idx) in dd_targets,
+                    "audio": {
+                        "type": "file",
+                        "src": track["path"],
+                        "start_sec": 0,
+                        "end_sec": None,
+                        "demo_pattern": pattern_idx % 25,
+                    },
+                }
+            )
+            pattern_idx += 1
+
+        categories.append(
+            {
+                "id": cat_id,
+                "name": cat_label.upper(),
+                "clues": clues,
+            }
+        )
+
+    return validate_board_data(
+        {
+            "title": title,
+            "subtitle": "Arvaa kappale ja esittäjä!",
+            "categories": categories,
+        }
+    )
 
 
 def load_board(board_path: Path) -> dict[str, Any]:

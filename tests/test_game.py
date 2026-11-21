@@ -17,7 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from app import create_app
-from board_loader import load_board
+from board_loader import build_default_starter_board, load_board
 from game_engine import GameEngine
 
 DEFAULT_BOARD_PATH = PROJECT_ROOT / "data" / "board.json"
@@ -78,10 +78,11 @@ class BiisiJeopardyTestBase(unittest.TestCase):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self.tmpdir.name)
         self.board_path = self.tmp_path / "board.json"
-        self.board_path.write_text(
-            DEFAULT_BOARD_PATH.read_text(encoding="utf-8"),
-            encoding="utf-8",
-        )
+        if DEFAULT_BOARD_PATH.exists():
+            self.board_path.write_text(
+                DEFAULT_BOARD_PATH.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
         self.state_path = self.tmp_path / "state.json"
 
     def tearDown(self) -> None:
@@ -100,6 +101,16 @@ class TestBoardLoader(BiisiJeopardyTestBase):
     """1. Board loading, sorting, Daily Doubles, dynamic sizing, and schema validation."""
 
     def test_default_board_5x5_with_two_daily_doubles(self) -> None:
+        starter = build_default_starter_board()
+        self.assertEqual(starter["title"], "BIISI-JEOPARDY")
+        self.assertEqual(starter["max_clue_value"], 500)
+        self.assertEqual(len(starter["categories"]), 5)
+        starter_dds = [c["id"] for cat in starter["categories"] for c in cat["clues"] if c["daily_double"]]
+        self.assertEqual(len(starter_dds), 2)
+
+        if not DEFAULT_BOARD_PATH.exists():
+            return
+
         board = load_board(DEFAULT_BOARD_PATH)
         self.assertEqual(board["title"], "BIISI-JEOPARDY")
         self.assertEqual(board["max_clue_value"], 500)
@@ -961,6 +972,37 @@ class TestBoardEditorAndAudioScanner(BiisiJeopardyTestBase):
         bad_resp = client.post("/api/host/board-config", json={"board": {"title": "Bad", "categories": []}})
         self.assertEqual(bad_resp.status_code, 400)
         self.assertFalse(bad_resp.get_json()["ok"])
+
+        # Auto-generate board endpoint creates a valid 5-category draft from music/
+        gen_resp = client.post("/api/host/generate-board", json={})
+        self.assertEqual(gen_resp.status_code, 200)
+        gen_data = gen_resp.get_json()
+        self.assertTrue(gen_data["ok"])
+        self.assertGreaterEqual(len(gen_data["board"]["categories"]), 1)
+
+    def test_auto_create_music_dir_and_board_json_on_startup(self) -> None:
+        fresh_root = self.tmp_path / "fresh_clone"
+        fresh_root.mkdir()
+        missing_board = fresh_root / "data" / "board.json"
+        missing_state = fresh_root / "data" / "state.json"
+
+        # Empty media_dir (no music files): auto-creates music/, data/, and starter 5x5 demo board.json
+        engine_empty = GameEngine(missing_board, missing_state, media_dir=fresh_root)
+        self.assertTrue((fresh_root / "music").is_dir())
+        self.assertTrue(missing_board.is_file())
+        st_empty = engine_empty.get_state("host")
+        self.assertEqual(len(st_empty["categories"]), 5)
+        self.assertEqual(sum(len(c["clues"]) for c in st_empty["categories"]), 25)
+
+        # Populated media_dir with no board.json: auto-creates board.json wired to PROJECT_ROOT/music/
+        populated_board = self.tmp_path / "auto_music" / "board.json"
+        populated_state = self.tmp_path / "auto_music" / "state.json"
+        engine_music = GameEngine(populated_board, populated_state, media_dir=PROJECT_ROOT)
+        self.assertTrue(populated_board.is_file())
+        st_music = engine_music.get_state("host")
+        self.assertEqual(len(st_music["categories"]), 5)
+        first_src = st_music["categories"][0]["clues"][0]["audio"]["src"]
+        self.assertTrue(first_src.startswith("music/"))
 
 
 class TestUiChecklistAndSecurity(BiisiJeopardyTestBase):

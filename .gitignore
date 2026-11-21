@@ -1,8 +1,10 @@
-# Local music and audio files (excluded from git)
-music/*
-!music/.gitkeep
-static/audio/*
-!static/audio/.gitkeep
+# Generated board & runtime game state (auto-created on startup)
+data/
+*.tmp
+
+# Local music and audio files (auto-created folder, excluded from git)
+music/
+static/audio/
 *.wav
 *.mp3
 *.ogg
@@ -11,10 +13,6 @@ static/audio/*
 *.aac
 *.opus
 *.webm
-
-# Runtime game state & temporary files
-data/state.json
-*.tmp
 
 # Python cache & virtual environments
 __pycache__/
@@ -26,6 +24,9 @@ ENV/
 .pytest_cache/
 .coverage
 
-# OS & editor files
+# OS, IDE & logs
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/
+*.log

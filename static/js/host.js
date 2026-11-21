@@ -168,6 +168,7 @@
 
         boardEditorModal: document.getElementById('boardEditorModal'),
         editorAudioFileCount: document.getElementById('editorAudioFileCount'),
+        editorAutoGenerateBtn: document.getElementById('editorAutoGenerateBtn'),
         rescanAudioFilesBtn: document.getElementById('rescanAudioFilesBtn'),
         closeBoardEditorBtn: document.getElementById('closeBoardEditorBtn'),
         editorBoardTitleInput: document.getElementById('editorBoardTitleInput'),
@@ -1419,6 +1420,20 @@
         els.editorClueForm.addEventListener('submit', (e) => e.preventDefault());
         els.closeBoardEditorBtn.addEventListener('click', closeBoardEditor);
         els.cancelBoardEditorBtn.addEventListener('click', closeBoardEditor);
+
+        els.editorAutoGenerateBtn.addEventListener('click', () => {
+            runAction(async () => {
+                const data = await apiRequest('/api/host/generate-board', 'POST', {}, { applyResponseState: false });
+                editorDraftBoard = data.board;
+                editorAudioFiles = data.files || [];
+                editorSelectedCatIdx = 0;
+                editorSelectedClueIdx = 0;
+                els.editorBoardTitleInput.value = editorDraftBoard.title || 'BIISI-JEOPARDY';
+                els.editorBoardSubtitleInput.value = editorDraftBoard.subtitle || '';
+                renderEditorGrid();
+                populateEditorInspector();
+            }, 'Pelilauta luotu musiikkikansion pohjalta — tarkista ja paina Tallenna!');
+        });
 
         els.rescanAudioFilesBtn.addEventListener('click', () => {
             runAction(async () => {
