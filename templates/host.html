@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Biisi-Jeopardy — Juontajan ohjauspaneeli</title>
+    <link rel="stylesheet" href="/static/css/theme.css">
+    <link rel="stylesheet" href="/static/css/controls.css">
+</head>
+<body class="studio-backdrop host-page">
+    <h1 class="sr-only">Biisi-Jeopardy — Juontajan ohjauspaneeli</h1>
+
+    <header class="host-header">
+        <div class="host-header__brand">
+            <a href="/" class="brand-link" title="Etusivulle">
+                <span class="brand-mark gold-text">BIISI-JEOPARDY</span>
+                <span class="brand-role">JUONTAJA</span>
+            </a>
+            <div class="status-pills">
+                <span id="connStatusPill" class="pill pill--warn">
+                    <svg class="pill-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                        <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                    </svg>
+                    <span id="connStatusText">Yhdistetään...</span>
+                </span>
+                <span id="tvAudioPill" class="pill pill--warn">
+                    <svg class="pill-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    </svg>
+                    <span id="tvAudioText">Aktivoi äänet /tv-ruudulla!</span>
+                </span>
+            </div>
+        </div>
+
+        <nav class="phase-switch" aria-label="Pelin vaihe">
+            <button type="button" class="phase-btn" data-phase="lobby">Aula</button>
+            <button type="button" class="phase-btn" data-phase="board">Pelilauta</button>
+            <button type="button" class="phase-btn" data-phase="finished">Palkintopalli</button>
+        </nav>
+
+        <div class="host-header__utils">
+            <button type="button" id="openBoardEditorBtn" class="btn btn--primary btn--sm">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 20h9"></path>
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+                </svg>
+                <span>Muokkaa lautaa</span>
+            </button>
+            <button type="button" id="reloadBoardBtn" class="btn btn--ghost btn--sm">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="23 4 23 10 17 10"></polyline>
+                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                </svg>
+                <span>Lataa lauta</span>
+            </button>
+            <button type="button" id="openResetModalBtn" class="btn btn--danger-outline btn--sm">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 6h18"></path>
+                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+                </svg>
+                <span>Nollaa peli</span>
+            </button>
+        </div>
+    </header>
+
+    <div id="hostToast" class="host-toast hidden" role="status" aria-live="polite"></div>
+
+    <main class="host-layout">
+        <section class="host-workspace" aria-label="Pelin hallinta">
+            <!-- 1. LOBBY WORKSPACE -->
+            <div id="phaseLobby" class="workspace-panel hidden">
+                <div class="panel-card lobby-hero-card">
+                    <div class="lobby-hero-card__top">
+                        <div>
+                            <p class="eyebrow-label">VALMISTELU &amp; AULA</p>
+                            <h2 id="lobbyBoardTitle" class="workspace-title">Biisi-Jeopardy</h2>
+                            <p id="lobbyBoardSubtitle" class="workspace-subtitle">Tarkista TV-äänet ja tiimit ennen pelilaudan avaamista.</p>
+                        </div>
+                        <button type="button" id="startGameBtn" class="btn btn--gold btn--lg">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                            </svg>
+                            <span>ALOITA PELI (AVAA PELILAUTA)</span>
+                        </button>
+                    </div>
+
+                    <div class="readiness-grid">
+                        <div class="readiness-item">
+                            <span class="readiness-item__label">Liittyneet tiimit</span>
+                            <strong id="lobbyTeamCount" class="readiness-item__value">0 tiimiä</strong>
+                        </div>
+                        <div class="readiness-item">
+                            <span class="readiness-item__label">TV-äänet</span>
+                            <strong id="lobbyAudioReady" class="readiness-item__value">Odottaa aktivointia</strong>
+                        </div>
+                        <div class="readiness-item">
+                            <span class="readiness-item__label">Pelilaudan laattoja</span>
+                            <strong id="lobbyClueCount" class="readiness-item__value">0 laattaa</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel-card">
+                    <div class="panel-card__header">
+                        <h2>Mukana olevat tiimit</h2>
+                        <span class="muted-text">Pelaajat liittyvät osoitteessa <code>/play</code></span>
+                    </div>
+                    <div id="lobbyTeamsGrid" class="lobby-teams-grid"></div>
+                </div>
+            </div>
+
+            <!-- 2. BOARD WORKSPACE -->
+            <div id="phaseBoard" class="workspace-panel hidden">
+                <div id="boardStatusBanner" class="board-banner"></div>
+                <div class="mirror-board-scroll">
+                    <div id="mirrorBoard" class="mirror-board" role="grid" aria-label="Juontajan pelilauta"></div>
+                </div>
+            </div>
+
+            <!-- 3. CLUE WORKSPACE -->
+            <div id="phaseClue" class="workspace-panel hidden">
+                <!-- Gold Answer Spoiler Card (Always Visible During Clue) -->
+                <article class="spoiler-card" aria-label="Oikea vastaus juontajalle">
+                    <div class="spoiler-card__meta">
+                        <div class="spoiler-badges">
+                            <span id="clueCategoryBadge" class="badge badge--blue">Kategoria</span>
+                            <span id="clueValueBadge" class="badge badge--gold">100 p</span>
+                            <span id="clueDdBadge" class="badge badge--dd hidden">TUPLAPOTTI</span>
+                            <span id="clueHalfBadge" class="badge badge--amber hidden"></span>
+                        </div>
+                        <span id="clueStatusBadge" class="clue-state-pill">Valmis</span>
+                    </div>
+                    <div class="spoiler-card__answer">
+                        <div class="spoiler-answer-main">
+                            <span class="spoiler-label">VASTAUS (VAIN JUONTAJALLE)</span>
+                            <h2 id="clueSpoilerTitle" class="spoiler-song">Artisti — Kappale</h2>
+                        </div>
+                        <div class="spoiler-details">
+                            <span id="clueSpoilerYear" class="spoiler-chip hidden"></span>
+                            <span id="clueSpoilerHint" class="spoiler-chip spoiler-chip--hint hidden"></span>
+                        </div>
+                    </div>
+                </article>
+
+                <!-- Tuplapotti Wager Panel -->
+                <section id="ddWagerPanel" class="panel-card dd-wager-card hidden" aria-label="Tuplapotin panos">
+                    <div class="panel-card__header">
+                        <h2>Tuplapotti — Aseta panos</h2>
+                        <span id="ddWagerRangeText" class="badge badge--gold">100 – 1000 p</span>
+                    </div>
+                    <div class="dd-wager-form">
+                        <label class="field-group">
+                            <span class="field-label">Pelaava tiimi</span>
+                            <select id="ddTeamSelect" class="input-control"></select>
+                        </label>
+                        <label class="field-group">
+                            <span class="field-label">Panos (pisteet)</span>
+                            <input type="number" id="ddWagerInput" class="input-control" step="50" min="0">
+                        </label>
+                        <div class="dd-presets">
+                            <button type="button" id="ddPresetMinBtn" class="btn btn--ghost btn--sm">Minimi</button>
+                            <button type="button" id="ddPresetHalfBtn" class="btn btn--ghost btn--sm">50%</button>
+                            <button type="button" id="ddPresetMaxBtn" class="btn btn--ghost btn--sm">Maksimi</button>
+                        </div>
+                        <button type="button" id="lockWagerBtn" class="btn btn--gold">Lukitse panos</button>
+                    </div>
+                </section>
+
+                <!-- Audio + Buzzer Deck -->
+                <div class="clue-controls-grid">
+                    <!-- TV Audio Remote -->
+                    <section class="panel-card" aria-label="TV-äänentoiston ohjaus">
+                        <div class="panel-card__header">
+                            <h2>TV-ääniohjaus</h2>
+                            <span id="audioStateBadge" class="audio-pill audio-pill--stopped">
+                                <svg class="pill-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M9 18V5l12-2v13"></path>
+                                    <circle cx="6" cy="18" r="3"></circle>
+                                    <circle cx="18" cy="16" r="3"></circle>
+                                </svg>
+                                <span id="audioStateText">Pysäytetty</span>
+                            </span>
+                        </div>
+                        <div class="audio-buttons">
+                            <button type="button" id="audioPlayBtn" class="btn btn--green">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                                </svg>
+                                <span>Soita / Jatka</span>
+                            </button>
+                            <button type="button" id="audioPauseBtn" class="btn btn--amber">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="6" y="4" width="4" height="16"></rect>
+                                    <rect x="14" y="4" width="4" height="16"></rect>
+                                </svg>
+                                <span>Tauko</span>
+                            </button>
+                            <button type="button" id="audioRestartBtn" class="btn btn--ghost">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="1 4 1 10 7 10"></polyline>
+                                    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+                                </svg>
+                                <span>Alusta</span>
+                            </button>
+                            <button type="button" id="audioStopBtn" class="btn btn--ghost" title="Pysäytä ääni">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="5" y="5" width="14" height="14" rx="2"></rect>
+                                </svg>
+                                <span>Seis</span>
+                            </button>
+                        </div>
+
+                        <div class="audio-progress-block">
+                            <div class="audio-progress-meta">
+                                <label for="audioSeekSlider" class="audio-progress-label">Toistokohta</label>
+                                <span class="audio-time-readout">
+                                    <strong id="audioTimeCurrent">0:00</strong>
+                                    <span class="muted-text">/</span>
+                                    <span id="audioTimeDuration">--:--</span>
+                                </span>
+                            </div>
+                            <input type="range" id="audioSeekSlider" min="0" max="100" step="0.5" value="0" class="volume-slider audio-seek-slider">
+                            <div class="audio-skip-row">
+                                <button type="button" id="audioSkipBackBtn" class="btn btn--ghost btn--sm">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="11 17 6 12 11 7"></polyline>
+                                        <polyline points="18 17 13 12 18 7"></polyline>
+                                    </svg>
+                                    <span>-10 s</span>
+                                </button>
+                                <button type="button" id="audioSkipFwdBtn" class="btn btn--ghost btn--sm">
+                                    <span>+15 s (Kertosäe)</span>
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="13 17 18 12 13 7"></polyline>
+                                        <polyline points="6 17 11 12 6 7"></polyline>
+                                    </svg>
+                                </button>
+                                <button type="button" id="audioSkipFwd30Btn" class="btn btn--ghost btn--sm">
+                                    <span>+30 s</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="volume-row">
+                            <label for="audioVolumeSlider" class="volume-label">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                                </svg>
+                                <span>Äänenvoimakkuus</span>
+                            </label>
+                            <input type="range" id="audioVolumeSlider" min="0" max="100" value="80" class="volume-slider">
+                            <span id="audioVolumePct" class="volume-pct">80%</span>
+                        </div>
+
+                        <div id="ddTimerActionWrap" class="dd-timer-action hidden">
+                            <button type="button" id="ddStartTimerBtn" class="btn btn--gold btn--full">
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <circle cx="12" cy="13" r="8"></circle>
+                                    <path d="M12 9v4l2 2"></path>
+                                    <path d="M9 2h6"></path>
+                                </svg>
+                                <span>Käynnistä vastausaika</span>
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- Buzzer Controls -->
+                    <section class="panel-card" aria-label="Painikkeiden hallinta">
+                        <div class="panel-card__header">
+                            <h2>Tiimien painikkeet</h2>
+                            <span id="buzzersStateBadge" class="badge badge--muted">Lukittu</span>
+                        </div>
+                        <div class="buzzer-controls-stack">
+                            <button type="button" id="toggleBuzzersBtn" class="btn btn--primary btn--lg btn--full">
+                                Avaa painikkeet
+                            </button>
+                            <button type="button" id="clearBuzzBtn" class="btn btn--ghost btn--full hidden">
+                                Peru painallus (ei rangaistusta)
+                            </button>
+                            <p id="buzzerEligibilityNote" class="muted-text"></p>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- Judging Panel -->
+                <section id="judgingPanel" class="panel-card judging-card hidden" aria-label="Vastauksen tuomitseminen">
+                    <div class="judging-card__top">
+                        <div class="answering-team">
+                            <span id="answeringTeamDot" class="team-dot"></span>
+                            <div>
+                                <span class="eyebrow-label">VASTAAVA TIIMI</span>
+                                <h2 id="answeringTeamName" class="answering-team__name">Tiimi</h2>
+                            </div>
+                        </div>
+                        <div class="timer-display" id="hostTimerDisplay">
+                            <span class="timer-display__label">Vastausaika</span>
+                            <strong id="hostTimerValue" class="timer-display__value">-- s</strong>
+                        </div>
+                    </div>
+
+                    <div class="timer-bar-track" aria-hidden="true">
+                        <div id="hostTimerBar" class="timer-bar-fill"></div>
+                    </div>
+
+                    <div class="judge-actions">
+                        <button type="button" id="judgeFullBtn" class="judge-btn judge-btn--full">
+                            <span class="judge-btn__label">OIKEIN</span>
+                            <span id="judgeFullDelta" class="judge-btn__delta">+0 p</span>
+                        </button>
+                        <button type="button" id="judgeHalfBtn" class="judge-btn judge-btn--half">
+                            <span class="judge-btn__label">PUOLIKAS</span>
+                            <span id="judgeHalfDelta" class="judge-btn__delta">+0 p</span>
+                        </button>
+                        <button type="button" id="judgeWrongBtn" class="judge-btn judge-btn--wrong">
+                            <span class="judge-btn__label">VÄÄRIN</span>
+                            <span id="judgeWrongDelta" class="judge-btn__delta">0 p</span>
+                        </button>
+                    </div>
+                </section>
+
+                <!-- Awaiting Resume Panel -->
+                <section id="awaitingResumePanel" class="panel-card resume-card hidden" aria-label="Ryöstön jatkaminen">
+                    <div class="resume-card__info">
+                        <div>
+                            <p class="eyebrow-label">RYÖSTÖMAHDOLLISUUS</p>
+                            <h2 id="lastJudgmentText" class="resume-card__summary">Viimeisin tuomio</h2>
+                        </div>
+                        <span id="unlockedCountBadge" class="badge badge--gold">0 tiimiä jäljellä</span>
+                    </div>
+                    <div class="resume-card__actions">
+                        <button type="button" id="resumeStealBtn" class="btn btn--gold btn--lg">
+                            JATKA RYÖSTÖÖN (soita &amp; avaa painikkeet)
+                        </button>
+                        <button type="button" id="resumeRevealBtn" class="btn btn--ghost">
+                            PALJASTA VASTAUS
+                        </button>
+                    </div>
+                </section>
+
+                <!-- Clue Footer -->
+                <footer class="clue-footer">
+                    <div class="clue-footer__left">
+                        <button type="button" id="revealClueBtn" class="btn btn--primary">
+                            Paljasta vastaus
+                        </button>
+                        <button type="button" id="cancelClueBtn" class="btn btn--danger-outline">
+                            Peruuta laatta
+                        </button>
+                    </div>
+                    <button type="button" id="backToBoardBtn" class="btn btn--gold btn--lg hidden">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="3" width="7" height="7"></rect>
+                            <rect x="14" y="3" width="7" height="7"></rect>
+                            <rect x="14" y="14" width="7" height="7"></rect>
+                            <rect x="3" y="14" width="7" height="7"></rect>
+                        </svg>
+                        <span>TAKAISIN PELILAUDALLE</span>
+                    </button>
+                </footer>
+            </div>
+
+            <!-- 4. FINISHED WORKSPACE -->
+            <div id="phaseFinished" class="workspace-panel hidden">
+                <div class="panel-card podium-panel">
+                    <div class="podium-panel__header">
+                        <div>
+                            <p class="eyebrow-label">LOPPUTULOKSET</p>
+                            <h2 class="workspace-title gold-text">Palkintopalli</h2>
+                        </div>
+                        <div class="podium-panel__actions">
+                            <button type="button" id="finishedBackBoardBtn" class="btn btn--ghost">Palaa pelilaudalle</button>
+                            <button type="button" id="finishedNewGameBtn" class="btn btn--gold">Uusi peli</button>
+                        </div>
+                    </div>
+                    <div id="finishedRankingsList" class="podium-list"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- RIGHT SIDEBAR -->
+        <aside class="host-sidebar" aria-label="Tiimit, asetukset ja loki">
+            <!-- Teams & Score Manager -->
+            <section class="panel-card sidebar-card">
+                <div class="panel-card__header">
+                    <h2>Tiimit ja pisteet</h2>
+                    <span id="sidebarTeamCount" class="badge badge--blue">0</span>
+                </div>
+
+                <form id="addTeamForm" class="add-team-form">
+                    <label for="newTeamNameInput" class="field-label">Uusi tiimi</label>
+                    <div class="add-team-row">
+                        <input type="text" id="newTeamNameInput" class="input-control" placeholder="Esim. Kultakurkut" maxlength="32" required>
+                        <button type="submit" class="btn btn--gold">Lisää</button>
+                    </div>
+                    <div id="newTeamSwatches" class="swatch-row" role="radiogroup" aria-label="Tiimin väri"></div>
+                </form>
+
+                <div id="teamsList" class="teams-list"></div>
+            </section>
+
+            <!-- Settings Card -->
+            <section class="panel-card sidebar-card">
+                <div class="panel-card__header">
+                    <h2>Peliasetukset</h2>
+                </div>
+                <div class="settings-list">
+                    <label class="toggle-row" for="negativePenaltyToggle">
+                        <div>
+                            <span class="toggle-row__title">Miinuspisteet väärästä vastauksesta</span>
+                            <span class="toggle-row__desc">Vähentää laatan pistearvon väärästä vastauksesta.</span>
+                        </div>
+                        <input type="checkbox" id="negativePenaltyToggle" class="toggle-checkbox">
+                    </label>
+
+                    <label class="number-setting-row" for="answerTimerInput">
+                        <div>
+                            <span class="toggle-row__title">Vastausaika (s)</span>
+                            <span class="toggle-row__desc">Aikaraja painalluksen jälkeen (3–60 s).</span>
+                        </div>
+                        <div class="timer-stepper">
+                            <input type="number" id="answerTimerInput" class="input-control input-control--compact" min="3" max="60" step="1" value="10">
+                        </div>
+                    </label>
+                </div>
+            </section>
+
+            <!-- Live Event Log -->
+            <section class="panel-card sidebar-card">
+                <div class="panel-card__header">
+                    <h2>Tapahtumaloki</h2>
+                    <span class="muted-text">Reaaliaikainen</span>
+                </div>
+                <ul id="eventLogList" class="event-log" aria-live="polite"></ul>
+            </section>
+        </aside>
+    </main>
+
+    <!-- RESET GAME MODAL -->
+    <div id="resetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
+        <div class="modal-card">
+            <h2 id="resetModalTitle" class="modal-card__title">Nollaa peli</h2>
+            <p class="modal-card__desc">
+                Valitse haluatko nollata vain pisteet ja pelilaudan, vai poistaa myös kaikki liittyneet tiimit.
+            </p>
+            <div class="modal-actions-stack">
+                <button type="button" id="resetKeepTeamsBtn" class="btn btn--gold btn--full">
+                    Nollaa pisteet (pidä tiimit)
+                </button>
+                <button type="button" id="resetClearTeamsBtn" class="btn btn--danger btn--full">
+                    Tyhjennä kaikki tiimit
+                </button>
+                <button type="button" id="closeResetModalBtn" class="btn btn--ghost btn--full">
+                    Peruuta
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- EDIT TEAM MODAL -->
+    <div id="editTeamModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editTeamModalTitle">
+        <div class="modal-card">
+            <h2 id="editTeamModalTitle" class="modal-card__title">Muokkaa tiimiä</h2>
+            <form id="editTeamForm" class="modal-form">
+                <input type="hidden" id="editTeamIdInput">
+                <label class="field-group">
+                    <span class="field-label">Tiimin nimi</span>
+                    <input type="text" id="editTeamNameInput" class="input-control" maxlength="32" required>
+                </label>
+                <label class="field-group">
+                    <span class="field-label">Pisteet</span>
+                    <input type="number" id="editTeamScoreInput" class="input-control" step="50" required>
+                </label>
+                <div class="field-group">
+                    <span class="field-label">Väri</span>
+                    <div id="editTeamSwatches" class="swatch-row"></div>
+                </div>
+                <div class="modal-actions-row">
+                    <button type="button" id="closeEditTeamModalBtn" class="btn btn--ghost">Peruuta</button>
+                    <button type="submit" class="btn btn--gold">Tallenna</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- CONFIRM ACTION MODAL -->
+    <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+        <div class="modal-card">
+            <h2 id="confirmModalTitle" class="modal-card__title">Vahvista toiminto</h2>
+            <p id="confirmModalDesc" class="modal-card__desc"></p>
+            <div class="modal-actions-row">
+                <button type="button" id="confirmCancelBtn" class="btn btn--ghost">Peruuta</button>
+                <button type="button" id="confirmOkBtn" class="btn btn--danger">Vahvista</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- BOARD & SONG EDITOR MODAL -->
+    <div id="boardEditorModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="boardEditorTitle">
+        <div class="modal-card modal-card--editor">
+            <header class="editor-modal__header">
+                <div>
+                    <p class="eyebrow-label">PELILAUDAN MUOKKAIN</p>
+                    <h2 id="boardEditorTitle" class="modal-card__title">Pelilauta &amp; Kappaleet</h2>
+                </div>
+                <div class="editor-modal__header-actions">
+                    <span id="editorAudioFileCount" class="badge badge--blue">0 äänitiedostoa</span>
+                    <button type="button" id="rescanAudioFilesBtn" class="btn btn--ghost btn--sm">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="23 4 23 10 17 10"></polyline>
+                            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                        </svg>
+                        <span>Skannaa kansiot</span>
+                    </button>
+                    <button type="button" id="closeBoardEditorBtn" class="btn btn--ghost btn--sm">Sulje</button>
+                </div>
+            </header>
+
+            <section class="editor-board-meta" aria-label="Pelilaudan perustiedot">
+                <label class="field-group">
+                    <span class="field-label">Laudan otsikko</span>
+                    <input type="text" id="editorBoardTitleInput" class="input-control" placeholder="BIISI-JEOPARDY">
+                </label>
+                <label class="field-group">
+                    <span class="field-label">Alaotsikko</span>
+                    <input type="text" id="editorBoardSubtitleInput" class="input-control" placeholder="Arvaa kappale ja artisti">
+                </label>
+                <div class="editor-meta-actions">
+                    <button type="button" id="editorAddCategoryBtn" class="btn btn--ghost btn--sm">+ Lisää kategoria</button>
+                    <button type="button" id="editorAddRowBtn" class="btn btn--ghost btn--sm">+ Lisää pistetaso</button>
+                </div>
+            </section>
+
+            <div class="editor-split">
+                <section class="editor-grid-pane" aria-label="Kategorioiden ja laattojen ruudukko">
+                    <div id="editorGridContainer" class="editor-grid-scroll"></div>
+                </section>
+
+                <aside class="editor-inspector-pane" aria-label="Valitun laatan tiedot">
+                    <form id="editorClueForm" class="editor-clue-form">
+                        <div class="editor-inspector__top">
+                            <span id="editorSelectedClueLabel" class="badge badge--gold">Valitse laatta</span>
+                            <button type="button" id="editorDeleteClueBtn" class="btn btn--danger-outline btn--sm">Poista laatta</button>
+                        </div>
+
+                        <label class="field-group">
+                            <span class="field-label">Äänitiedosto / lähde</span>
+                            <select id="editorClueAudioFileSelect" class="input-control"></select>
+                        </label>
+
+                        <div class="editor-autofill-row">
+                            <button type="button" id="editorAutofillMetaBtn" class="btn btn--ghost btn--sm">
+                                Täytä artisti &amp; kappale tiedostonimestä
+                            </button>
+                        </div>
+
+                        <div class="editor-two-col">
+                            <label class="field-group">
+                                <span class="field-label">Pistearvo</span>
+                                <input type="number" id="editorClueValueInput" class="input-control" min="50" step="50" required>
+                            </label>
+                            <label class="editor-checkbox-field" for="editorClueDdCheckbox">
+                                <input type="checkbox" id="editorClueDdCheckbox" class="toggle-checkbox">
+                                <span class="field-label">Tuplapotti</span>
+                            </label>
+                        </div>
+
+                        <div class="editor-two-col">
+                            <label class="field-group">
+                                <span class="field-label">Artisti</span>
+                                <input type="text" id="editorClueArtistInput" class="input-control" placeholder="Esim. Arctic Monkeys">
+                            </label>
+                            <label class="field-group">
+                                <span class="field-label">Kappale</span>
+                                <input type="text" id="editorClueTitleInput" class="input-control" placeholder="Kappaleen nimi">
+                            </label>
+                        </div>
+
+                        <div class="editor-two-col">
+                            <label class="field-group">
+                                <span class="field-label">Vuosi (valinnainen)</span>
+                                <input type="number" id="editorClueYearInput" class="input-control" min="1900" max="2099" placeholder="2013">
+                            </label>
+                            <label class="field-group">
+                                <span class="field-label">Alku (s) / Loppu (s, tyhjä = koko biisi)</span>
+                                <div class="editor-time-pair">
+                                    <input type="number" id="editorClueStartSecInput" class="input-control" min="0" step="1" value="0" aria-label="Alkuhetki sekunteina">
+                                    <input type="number" id="editorClueEndSecInput" class="input-control" min="1" step="1" placeholder="Koko" aria-label="Loppuhetki sekunteina">
+                                </div>
+                            </label>
+                        </div>
+
+                        <label class="field-group">
+                            <span class="field-label">Vihje / juontajan lisätieto</span>
+                            <input type="text" id="editorClueHintInput" class="input-control" placeholder="Valinnainen vihje juontajalle">
+                        </label>
+
+                        <div class="editor-preview-box">
+                            <span class="field-label">Esikuuntelu (vain juontajan laitteella)</span>
+                            <audio id="editorPreviewAudio" controls preload="none" class="editor-preview-player"></audio>
+                            <button type="button" id="editorSetStartFromPreviewBtn" class="btn btn--ghost btn--sm">
+                                Aseta nykyinen kohta alkuhetkeksi
+                            </button>
+                        </div>
+                    </form>
+                </aside>
+            </div>
+
+            <footer class="editor-modal__footer">
+                <span class="muted-text">Tallennettu pelilauta päivittyy heti tiedostoon <code>data/board.json</code> ja pelinäkymiin.</span>
+                <div class="editor-footer-btns">
+                    <button type="button" id="cancelBoardEditorBtn" class="btn btn--ghost">Peruuta</button>
+                    <button type="button" id="saveBoardEditorBtn" class="btn btn--gold">Tallenna pelilauta</button>
+                </div>
+            </footer>
+        </div>
+    </div>
+
+    <script src="/static/js/realtime.js" defer></script>
+    <script src="/static/js/host.js" defer></script>
+</body>
+</html>

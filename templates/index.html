@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Biisi-Jeopardy — Aloitusnäkymä</title>
+    <link rel="stylesheet" href="/static/css/theme.css">
+    <link rel="stylesheet" href="/static/css/controls.css">
+</head>
+<body class="studio-backdrop launcher-page">
+    <main class="launcher-shell">
+        <header class="launcher-hero">
+            <div class="hero-eyebrow">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 18V5l12-2v13"></path>
+                    <circle cx="6" cy="18" r="3"></circle>
+                    <circle cx="18" cy="16" r="3"></circle>
+                </svg>
+                <span>Musiikkitietovisa lähiverkossa</span>
+            </div>
+            <h1 class="launcher-title gold-text">BIISI-JEOPARDY</h1>
+            <p class="launcher-subtitle">
+                Valitse laitteen rooli. TV-ruutu näyttää pelilaudan ja soittaa kappaleet, juontaja ohjaa peliä ja tiimit kilpailevat omilla puhelimillaan.
+            </p>
+        </header>
+
+        <section class="launcher-cards" aria-label="Pelinäkymät">
+            <a href="/tv" class="role-card role-card--tv">
+                <div class="role-card__top">
+                    <span class="role-icon" aria-hidden="true">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="2" y="4" width="20" height="14" rx="2"></rect>
+                            <path d="M8 21h8"></path>
+                            <path d="M12 18v3"></path>
+                        </svg>
+                    </span>
+                    <span class="role-badge">Yhteinen ruutu</span>
+                </div>
+                <h2 class="role-card__title">TV-näyttö</h2>
+                <p class="role-card__desc">
+                    Pelilauta, tiimien pistetilanne, Tuplapotti-efektit ja kappaleiden äänentoisto videotykille tai televisiolle.
+                </p>
+                <span class="role-card__cta">
+                    <span>Avaa /tv</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12h14"></path>
+                        <path d="m12 5 7 7-7 7"></path>
+                    </svg>
+                </span>
+            </a>
+
+            <a href="/host" class="role-card role-card--host">
+                <div class="role-card__top">
+                    <span class="role-icon" aria-hidden="true">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M4 21v-7"></path>
+                            <path d="M4 10V3"></path>
+                            <path d="M12 21v-9"></path>
+                            <path d="M12 8V3"></path>
+                            <path d="M20 21v-5"></path>
+                            <path d="M20 12V3"></path>
+                            <line x1="1" y1="14" x2="7" y2="14"></line>
+                            <line x1="9" y1="8" x2="15" y2="8"></line>
+                            <line x1="17" y1="16" x2="23" y2="16"></line>
+                        </svg>
+                    </span>
+                    <span class="role-badge role-badge--gold">Juontaja</span>
+                </div>
+                <h2 class="role-card__title">Juontajan ohjauspaneeli</h2>
+                <p class="role-card__desc">
+                    Näe oikeat vastaukset etukäteen, ohjaa äänentoistoa, tuomitse vastaukset ja hallitse tiimejä reaaliajassa.
+                </p>
+                <span class="role-card__cta">
+                    <span>Avaa /host</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12h14"></path>
+                        <path d="m12 5 7 7-7 7"></path>
+                    </svg>
+                </span>
+            </a>
+
+            <a href="/play" class="role-card role-card--play">
+                <div class="role-card__top">
+                    <span class="role-icon" aria-hidden="true">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="6" y="2" width="12" height="20" rx="2"></rect>
+                            <circle cx="12" cy="18" r="1"></circle>
+                            <path d="M10 6h4"></path>
+                        </svg>
+                    </span>
+                    <span class="role-badge">Pelaajat</span>
+                </div>
+                <h2 class="role-card__title">Tiimin painike</h2>
+                <p class="role-card__desc">
+                    Liity joukkueeseen omalla puhelimella ja paina nopeusnappia heti, kun tunnistat soivan kappaleen.
+                </p>
+                <span class="role-card__cta">
+                    <span>Avaa /play</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12h14"></path>
+                        <path d="m12 5 7 7-7 7"></path>
+                    </svg>
+                </span>
+            </a>
+        </section>
+
+        <section class="lan-card" aria-label="Pelaajien liittymisosoite">
+            <div class="lan-card__info">
+                <div class="lan-card__heading">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                        <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                        <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                    </svg>
+                    <h2>Pelaajien osoite lähiverkossa</h2>
+                </div>
+                <p class="lan-card__hint">
+                    Varmista, että pelaajien puhelimet ovat samassa Wi-Fi- tai hotspot-verkossa tämän koneen kanssa.
+                </p>
+            </div>
+            <div class="lan-card__action">
+                <code class="lan-url" id="lanUrlText">http://{{ lan_ip }}:{{ port }}/play</code>
+                <button type="button" class="btn btn--gold" id="copyLanUrlBtn">
+                    <svg id="copyIconDefault" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <svg id="copyIconDone" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                    <span id="copyBtnLabel">Kopioi osoite</span>
+                </button>
+                <div id="launcherQrBox" class="launcher-qr-box" aria-label="QR-koodi pelaajien osoitteeseen"></div>
+            </div>
+        </section>
+
+        <footer class="launcher-steps" aria-label="Pikaohje">
+            <div class="step-pill"><strong>1.</strong> Avaa <code>/tv</code> isolle ruudulle ja aktivoi äänet</div>
+            <div class="step-pill"><strong>2.</strong> Avaa <code>/host</code> juontajan laitteella</div>
+            <div class="step-pill"><strong>3.</strong> Tiimit liittyvät osoitteessa <code>/play</code></div>
+        </footer>
+    </main>
+
+    <script src="/static/js/qrcode.js" defer></script>
+    <script src="/static/js/launcher.js" defer></script>
+</body>
+</html>

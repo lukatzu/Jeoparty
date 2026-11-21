@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Biisi-Jeopardy — Tiimin painike</title>
+    <link rel="stylesheet" href="/static/css/theme.css">
+    <link rel="stylesheet" href="/static/css/controls.css">
+</head>
+<body class="studio-backdrop play-page">
+    <div id="playToast" class="play-toast hidden" role="status" aria-live="polite"></div>
+
+    <main class="play-main">
+        <!-- JOIN SCREEN -->
+        <section id="joinScreen" class="play-join-wrap hidden" aria-label="Tiimin liittyminen">
+            <div class="join-card">
+                <div class="join-card__brand">
+                    <span class="hero-eyebrow hero-eyebrow--compact">TIIMIN LIITTYMINEN</span>
+                    <h1 class="join-card__title gold-text">BIISI-JEOPARDY</h1>
+                    <p class="join-card__subtitle">Valitse tiimille nimi ja tunnusväri.</p>
+                </div>
+
+                <form id="joinForm" class="join-form" novalidate>
+                    <label class="field-group">
+                        <span class="field-label">Tiimin nimi</span>
+                        <input
+                            type="text"
+                            id="joinNameInput"
+                            class="input-control input-control--lg"
+                            placeholder="Esim. Kultakurkut"
+                            maxlength="32"
+                            autocomplete="off"
+                            required
+                        >
+                    </label>
+
+                    <div class="field-group">
+                        <span class="field-label">Tiimin väri</span>
+                        <div id="joinColorSwatches" class="swatch-row swatch-row--lg" role="radiogroup" aria-label="Tiimin väri"></div>
+                    </div>
+
+                    <p id="joinErrorMsg" class="inline-error hidden" role="alert"></p>
+
+                    <button type="submit" id="joinSubmitBtn" class="btn btn--gold btn--xl btn--full">
+                        LIITY PELIIN!
+                    </button>
+                </form>
+            </div>
+        </section>
+
+        <!-- BUZZER SCREEN -->
+        <section id="buzzerScreen" class="play-buzzer-wrap hidden" aria-label="Tiimin painike">
+            <header class="team-hud">
+                <div class="team-hud__left">
+                    <span id="hudConnPill" class="hud-conn-pill" title="Yhteyden tila">
+                        <span id="hudConnDot" class="hud-conn-dot is-connecting" aria-hidden="true"></span>
+                        <span id="hudConnText">Yhdistää</span>
+                    </span>
+                    <span id="hudTeamDot" class="team-dot team-dot--lg"></span>
+                    <div class="team-hud__meta">
+                        <div class="team-hud__name-row">
+                            <strong id="hudTeamName" class="team-hud__name">Tiimi</strong>
+                            <span id="hudTurnBadge" class="turn-star-pill hidden">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+                                </svg>
+                                <span>Vuorossa</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="team-hud__right">
+                    <span id="hudScorePill" class="hud-score-pill">0 p</span>
+                    <button type="button" id="leaveTeamBtn" class="hud-leave-btn" title="Poistu tai vaihda tiimiä">
+                        Poistu
+                    </button>
+                </div>
+            </header>
+
+            <div id="clueContextStrip" class="clue-context-strip hidden">
+                <span id="clueContextCategory" class="badge badge--blue">Kategoria</span>
+                <span id="clueContextValue" class="badge badge--gold">100 p</span>
+                <span id="clueContextSteal" class="badge badge--amber hidden"></span>
+            </div>
+
+            <div class="buzzer-stage">
+                <div id="lateReactionBadge" class="late-badge hidden" role="status"></div>
+
+                <!-- Tactile Buzzer Button -->
+                <button
+                    type="button"
+                    id="mainBuzzerBtn"
+                    class="tactile-buzzer buzzer--waiting"
+                    disabled
+                >
+                    <span class="tactile-buzzer__ring"></span>
+                    <span class="tactile-buzzer__face">
+                        <span id="buzzerIconWrap" class="tactile-buzzer__icon" aria-hidden="true"></span>
+                        <span id="buzzerMainText" class="tactile-buzzer__title">ODOTA KAPPALETTA...</span>
+                        <span id="buzzerSubText" class="tactile-buzzer__sub"></span>
+                        <span id="buzzerCountdownWrap" class="buzzer-countdown hidden">
+                            <span class="buzzer-countdown__bar-track">
+                                <span id="buzzerCountdownBar" class="buzzer-countdown__bar-fill"></span>
+                            </span>
+                            <span id="buzzerCountdownSec" class="buzzer-countdown__sec">10.0 s</span>
+                        </span>
+                    </span>
+                </button>
+
+                <!-- Revealed Song Card (shown when status === 'revealed') -->
+                <article id="playRevealCard" class="play-status-card play-reveal-card hidden">
+                    <span class="eyebrow-label">KAPPALE PALJASTETTU</span>
+                    <h2 id="playRevealSong" class="play-reveal-card__song">Artisti — Kappale</h2>
+                    <p id="playRevealYear" class="play-reveal-card__year hidden"></p>
+                    <div id="playRevealOutcome" class="play-reveal-card__outcome"></div>
+                </article>
+
+                <!-- Finished Podium Card (shown when phase === 'finished') -->
+                <article id="playFinishedCard" class="play-status-card play-finished-card hidden">
+                    <span class="eyebrow-label">PELI PÄÄTTYI</span>
+                    <div id="playFinalRank" class="play-finished-card__rank">#1</div>
+                    <h2 id="playFinalTeamName" class="play-finished-card__team">Tiimi</h2>
+                    <p id="playFinalScore" class="play-finished-card__score">0 pistettä</p>
+                    <p id="playFinalSub" class="play-finished-card__sub"></p>
+                </article>
+            </div>
+        </section>
+    </main>
+
+    <!-- LEAVE TEAM CONFIRM MODAL -->
+    <div id="leaveConfirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="leaveModalTitle">
+        <div class="modal-card">
+            <h2 id="leaveModalTitle" class="modal-card__title">Poistu / Vaihda tiimiä</h2>
+            <p class="modal-card__desc">
+                Haluatko palata tiimin valintaan? Voit liittyä uudella tai samalla tiimillä.
+            </p>
+            <div class="modal-actions-row">
+                <button type="button" id="cancelLeaveBtn" class="btn btn--ghost">Jatka peliä</button>
+                <button type="button" id="confirmLeaveBtn" class="btn btn--danger">Vaihda tiimiä</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/realtime.js" defer></script>
+    <script src="/static/js/play.js" defer></script>
+</body>
+</html>

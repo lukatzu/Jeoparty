@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Biisi-Jeopardy — TV-lähetys</title>
+    <link rel="stylesheet" href="/static/css/theme.css">
+    <link rel="stylesheet" href="/static/css/tv.css">
+</head>
+<body class="studio-backdrop tv-body">
+    <h1 class="sr-only">Biisi-Jeopardy — TV-lähetys</h1>
+
+    <!-- Audio Unlock Overlay (initial modal until clicked) -->
+    <div id="unlock-overlay" class="unlock-overlay" role="dialog" aria-modal="true" aria-labelledby="unlock-title">
+        <div class="unlock-card">
+            <div class="unlock-emblem" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 18V5l12-2v13"></path>
+                    <circle cx="6" cy="18" r="3"></circle>
+                    <circle cx="18" cy="16" r="3"></circle>
+                </svg>
+            </div>
+            <p class="unlock-kicker">STUDIO LÄHETYSVALMIINA</p>
+            <h2 id="unlock-title" class="unlock-title gold-text">BIISI-JEOPARDY — TV-LÄHETYS</h2>
+            <p class="unlock-note">
+                Varmista, että TV:n tai HDMI-äänilähdön äänenvoimakkuus on päällä ennen lähetyksen käynnistämistä.
+            </p>
+            <button id="unlock-btn" type="button" class="unlock-btn">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <span>KÄYNNISTÄ LÄHETYS &amp; ÄÄNET</span>
+            </button>
+            <p id="unlock-status" class="unlock-status" aria-live="polite"></p>
+        </div>
+    </div>
+
+    <!-- Main TV Broadcast Frame -->
+    <div class="tv-shell">
+        <!-- Top Minimal Broadcast Bar -->
+        <header id="broadcast-bar" class="broadcast-bar">
+            <div class="bar-left">
+                <div class="brand-emblem">
+                    <svg class="brand-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9 18V5l12-2v13"></path>
+                        <circle cx="6" cy="18" r="3"></circle>
+                        <circle cx="18" cy="16" r="3"></circle>
+                    </svg>
+                    <span class="brand-name gold-text">BIISI-JEOPARDY</span>
+                </div>
+                <span id="phase-badge" class="phase-badge">AULA</span>
+                <span id="header-board-title" class="header-board-title hidden"></span>
+            </div>
+
+            <div class="bar-right">
+                <div id="sync-pill" class="status-pill status-reconnecting" title="Lähetysyhteyden tila">
+                    <span class="sync-dot" aria-hidden="true"></span>
+                    <span id="sync-label">YHDISTETÄÄN</span>
+                </div>
+
+                <button id="audio-pill" type="button" class="status-pill audio-pill is-muted" title="Äänijärjestelmän tila">
+                    <svg id="audio-icon-muted" class="pill-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <line x1="22" y1="9" x2="16" y2="15"></line>
+                        <line x1="16" y1="9" x2="22" y2="15"></line>
+                    </svg>
+                    <svg id="audio-icon-ready" class="pill-svg hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                    </svg>
+                    <span id="audio-label">ÄÄNET MYKISTETTY</span>
+                </button>
+
+                <button id="fullscreen-btn" type="button" class="fullscreen-btn" title="Koko näyttö (F)" aria-pressed="false">
+                    <svg id="fs-icon-enter" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+                    </svg>
+                    <svg id="fs-icon-exit" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"></path>
+                    </svg>
+                    <span>Koko näyttö</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Phase Stage -->
+        <main id="tv-stage" class="tv-stage">
+            <!-- PHASE 1: LOBBY -->
+            <section id="view-lobby" class="phase-view lobby-view">
+                <div class="lobby-banner">
+                    <p class="lobby-kicker">SUORA MUSIIKKIVISA</p>
+                    <h2 id="lobby-title" class="lobby-title gold-text">BIISI-JEOPARDY</h2>
+                    <p id="lobby-subtitle" class="lobby-subtitle">Tunnista kappaleet, nappaa pisteet ja hallitse pelilautaa</p>
+                </div>
+
+                <div class="join-panel">
+                    <div class="join-panel-body">
+                        <div class="join-panel-text">
+                            <div class="join-meta-row">
+                                <span class="join-instruction">LIITY PELIIN PUHELIMELLA</span>
+                                <span id="lobby-team-count" class="team-count-pill">0 TIIMIÄ MUKANA</span>
+                            </div>
+                            <div id="join-url" class="join-url" data-lan-ip="{{ lan_ip }}" data-port="{{ port }}">
+                                http://{{ lan_ip }}:{{ port }}/play
+                            </div>
+                            <p class="join-qr-hint">Skannaa QR-koodi kameralla tai avaa osoite puhelimen selaimessa</p>
+                        </div>
+                        <div id="join-qr-box" class="join-qr-box" aria-label="QR-koodi peliin liittymiseen"></div>
+                    </div>
+                </div>
+
+                <div id="lobby-teams" class="lobby-teams-grid" aria-live="polite"></div>
+
+                <div class="lobby-waiting">
+                    <span class="waiting-dot" aria-hidden="true"></span>
+                    <span>Odotetaan juontajaa käynnistämään peli...</span>
+                </div>
+            </section>
+
+            <!-- PHASE 2: BOARD -->
+            <section id="view-board" class="phase-view board-view hidden">
+                <div id="jeopardy-board" class="jeopardy-board" style="--cols: 5;"></div>
+            </section>
+
+            <!-- PHASE 3: CLUE -->
+            <section id="view-clue" class="phase-view clue-view hidden">
+                <div id="clue-stage-card" class="clue-stage-card">
+                    <div class="clue-top-pills">
+                        <span id="clue-category-pill" class="clue-pill clue-pill-category">KATEGORIA</span>
+                        <span id="clue-value-pill" class="clue-pill clue-pill-value">100 p</span>
+                        <span id="clue-half-pill" class="clue-pill clue-pill-half hidden"></span>
+                    </div>
+
+                    <!-- Sub-state: Daily Double Wager -->
+                    <div id="clue-state-dd" class="clue-substate dd-substate hidden">
+                        <div class="dd-burst" aria-hidden="true"></div>
+                        <div class="dd-badge">ERIKOISRUUTU</div>
+                        <h2 class="dd-headline gold-text">TUPLAPOTTI!</h2>
+                        <div id="dd-team-badge" class="dd-team-badge"></div>
+                        <p class="dd-subtext">Asetetaan panosta...</p>
+                        <p id="dd-wager-range" class="dd-wager-range hidden"></p>
+                    </div>
+
+                    <!-- Sub-state: Ready / Playing / Awaiting Resume -->
+                    <div id="clue-state-audio" class="clue-substate audio-substate hidden">
+                        <div class="visualizer-frame">
+                            <div id="visualizer-bars" class="visualizer-bars" aria-hidden="true"></div>
+                        </div>
+                        <div id="clue-status-pill" class="clue-status-pill">KUUNTELE &amp; PAINA!</div>
+                        <div id="clue-sub-banner" class="clue-sub-banner hidden"></div>
+                    </div>
+
+                    <!-- Sub-state: Buzzed -->
+                    <div id="clue-state-buzzed" class="clue-substate buzzed-substate hidden">
+                        <div id="buzzed-spotlight" class="buzzed-spotlight">
+                            <div class="buzzed-label">VASTAUSVUOROSSA</div>
+                            <h2 id="buzzed-team-title" class="buzzed-team-title">TIIMI VASTAA!</h2>
+                            <div class="countdown-wrap">
+                                <div id="countdown-digits" class="countdown-digits">10</div>
+                                <div class="countdown-unit">SEKUNTIA</div>
+                            </div>
+                            <div class="countdown-track" aria-hidden="true">
+                                <div id="countdown-bar-fill" class="countdown-bar-fill"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sub-state: Revealed -->
+                    <div id="clue-state-revealed" class="clue-substate revealed-substate hidden">
+                        <div id="reveal-card" class="reveal-card">
+                            <div id="reveal-judgment-badge" class="reveal-judgment-badge hidden"></div>
+                            <p class="reveal-kicker">OIKEA VASTAUS</p>
+                            <h2 id="reveal-artist" class="reveal-artist gold-text">Artisti</h2>
+                            <p id="reveal-title" class="reveal-title">Kappaleen nimi</p>
+                            <div id="reveal-meta" class="reveal-meta hidden">
+                                <span id="reveal-year" class="reveal-year hidden"></span>
+                                <span id="reveal-hint" class="reveal-hint hidden"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PHASE 4: FINISHED -->
+            <section id="view-finished" class="phase-view finished-view hidden">
+                <div class="finished-shimmer" aria-hidden="true"></div>
+                <div class="finished-header">
+                    <p class="finished-kicker">PELI PÄÄTTYNYT</p>
+                    <h2 class="finished-title gold-text">PALKINTOPALLI &amp; LOPPUTULOKSET</h2>
+                </div>
+                <div id="podium-grid" class="podium-grid"></div>
+                <div id="ranking-list" class="ranking-list"></div>
+            </section>
+        </main>
+
+        <!-- Persistent Bottom Scoreboard Bar (visible in board and clue) -->
+        <footer id="scoreboard-bar" class="scoreboard-bar hidden" aria-label="Tiimien pisteet">
+            <div id="scoreboard-teams" class="scoreboard-teams"></div>
+        </footer>
+    </div>
+
+    <script src="/static/js/qrcode.js" defer></script>
+    <script src="/static/js/realtime.js" defer></script>
+    <script src="/static/js/audio.js" defer></script>
+    <script src="/static/js/tv.js" defer></script>
+</body>
+</html>

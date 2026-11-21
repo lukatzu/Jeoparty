@@ -1,0 +1,1650 @@
+"""Thread-safe Biisi-Jeopardy game engine, state machine, persistence, and SSE pub-sub."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import queue
+import re
+import threading
+import time
+import uuid
+import wave
+from pathlib import Path
+from typing import Any
+
+from board_loader import load_board, serialize_board_for_disk, validate_board_data
+
+TEAM_COLORS: list[str] = [
+    "#E8C568",
+    "#68B5E8",
+    "#E57A84",
+    "#5CC29F",
+    "#AD8CE8",
+    "#E89B68",
+    "#64C4BC",
+    "#E38AB8",
+]
+
+VALID_PHASES = ("lobby", "board", "clue", "finished")
+HOST_SET_PHASES = ("lobby", "board", "finished")
+VALID_AUDIO_ACTIONS = ("play", "pause", "stop", "restart", "volume", "seek", "skip")
+VALID_JUDGMENTS = ("full", "half", "wrong")
+HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+MAX_EVENTS = 60
+ALLOWED_AUDIO_EXTENSIONS: set[str] = {".wav", ".mp3", ".ogg", ".m4a", ".flac", ".aac", ".opus", ".webm"}
+EXCLUDED_SCAN_DIRS: set[str] = {".git", "__pycache__", "node_modules", ".venv", "venv", "tests", "static", "templates", "data"}
+
+
+def _parse_int(value: Any, error_msg: str) -> int:
+    """Parse an integer value while rejecting booleans and non-integer values."""
+    if value is None or isinstance(value, bool):
+        raise ValueError(error_msg)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if value.is_integer():
+            return int(value)
+        raise ValueError(error_msg)
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError(error_msg)
+        try:
+            return int(stripped)
+        except ValueError as exc:
+            raise ValueError(error_msg) from exc
+    raise ValueError(error_msg)
+
+
+def _parse_float(value: Any, error_msg: str) -> float:
+    """Parse a finite floating-point number while rejecting booleans."""
+    if value is None or isinstance(value, bool):
+        raise ValueError(error_msg)
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(error_msg) from exc
+    if parsed != parsed or parsed in (float("inf"), float("-inf")):
+        raise ValueError(error_msg)
+    return parsed
+
+
+def _probe_audio_duration_sec(file_path: Path) -> float | None:
+    """Measure audio file duration in seconds for supported local formats (WAV)."""
+    if file_path.suffix.lower() != ".wav" or not file_path.is_file():
+        return None
+    try:
+        with wave.open(str(file_path), "rb") as wf:
+            frames = wf.getnframes()
+            rate = wf.getframerate()
+            if rate > 0 and frames > 0:
+                return round(frames / float(rate), 2)
+    except Exception:
+        return None
+    return None
+
+
+GENERIC_AUDIO_FOLDERS: set[str] = {"music", "audio", "songs", "biisit", "musiikki"}
+
+
+def _parse_audio_filename_metadata(folder: str, stem: str) -> tuple[str, str, str]:
+    """Infer artist, album, and song title from a folder name and track stem."""
+    guessed_artist = ""
+    guessed_album = ""
+    clean_folder = folder.strip()
+    if clean_folder and clean_folder != ".":
+        leaf_folder = clean_folder.split("/")[-1].strip()
+        if " - " in leaf_folder:
+            artist_part, album_part = leaf_folder.split(" - ", 1)
+            guessed_artist = artist_part.strip()
+            guessed_album = album_part.strip()
+        elif leaf_folder.casefold() not in GENERIC_AUDIO_FOLDERS:
+            guessed_artist = leaf_folder
+
+    clean_stem = re.sub(r"^\d+\s*[-._]+\s*", "", stem.strip())
+    if guessed_artist and clean_stem.lower().startswith(f"{guessed_artist.lower()} - "):
+        clean_stem = clean_stem[len(guessed_artist) + 3 :].strip()
+    elif not guessed_artist and " - " in clean_stem:
+        artist_part, title_part = clean_stem.split(" - ", 1)
+        guessed_artist = artist_part.strip()
+        clean_stem = title_part.strip()
+
+    if clean_stem.endswith("_"):
+        clean_stem = re.sub(r"_+$", "?", clean_stem)
+    if " " not in clean_stem and "_" in clean_stem:
+        clean_stem = clean_stem.replace("_", " ")
+    guessed_title = re.sub(r"\s{2,}", " ", clean_stem).strip() or stem.strip()
+    return guessed_artist, guessed_album, guessed_title
+
+
+class GameEngine:
+    """In-memory game engine with RLock thread safety, atomic JSON persistence, and SSE pub-sub."""
+
+    def __init__(self, board_path: Path, state_path: Path, media_dir: Path | None = None) -> None:
+        """Initialize the game engine, load the board, and restore saved state if present."""
+        self._board_path = Path(board_path)
+        self._state_path = Path(state_path)
+        self._media_dir = Path(media_dir).resolve() if media_dir is not None else Path(__file__).resolve().parent
+        self._lock = threading.RLock()
+        self._duration_cache: dict[str, tuple[int, float | None]] = {}
+        self._subscribers: dict[str, set[queue.Queue[str]]] = {
+            "public": set(),
+            "host": set(),
+        }
+
+        self._board: dict[str, Any] = load_board(self._board_path)
+        self._clue_index: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+        self._rebuild_clue_index()
+
+        self._version: int = 1
+        self._updated_at: float = time.time()
+        self._phase: str = "lobby"
+        self._tv_audio_ready: bool = False
+        self._settings: dict[str, Any] = {
+            "negative_penalty": True,
+            "answer_timer_sec": 10,
+        }
+        self._teams: list[dict[str, Any]] = []
+        self._board_control_team_id: str | None = None
+        self._played_clue_ids: list[str] = []
+        self._active_clue: dict[str, Any] | None = None
+        self._audio_state: dict[str, Any] = {
+            "command_id": 0,
+            "action": "stop",
+            "clue_id": None,
+            "status": "stopped",
+            "volume": 0.8,
+            "seek_sec": 0.0,
+            "position_sec": 0.0,
+            "started_at": None,
+            "duration_sec": None,
+            "audio": None,
+        }
+        self._sfx_counter: int = 0
+        self._sfx_event: dict[str, Any] | None = None
+        self._event_counter: int = 0
+        self._events: list[dict[str, Any]] = []
+
+        with self._lock:
+            self._load_locked()
+
+    def _rebuild_clue_index(self) -> None:
+        """Build a fast lookup map of clue_id -> (category, clue)."""
+        index: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+        for category in self._board["categories"]:
+            for clue in category["clues"]:
+                index[clue["id"]] = (category, clue)
+        self._clue_index = index
+
+    # ------------------------------------------------------------------
+    # SSE pub-sub
+    # ------------------------------------------------------------------
+
+    def subscribe(self, view: str = "public") -> queue.Queue[str]:
+        """Subscribe a client queue to serialized state updates for the given view."""
+        norm_view = "host" if view == "host" else "public"
+        q: queue.Queue[str] = queue.Queue(maxsize=32)
+        with self._lock:
+            self._subscribers[norm_view].add(q)
+        return q
+
+    def unsubscribe(self, view: str, q: queue.Queue[str]) -> None:
+        """Remove a client queue from the given view's subscribers."""
+        norm_view = "host" if view == "host" else "public"
+        with self._lock:
+            self._subscribers[norm_view].discard(q)
+
+    def _broadcast(self) -> None:
+        """Serialize public/host state once per active view and push to subscribers."""
+        with self._lock:
+            for view in ("public", "host"):
+                subscribers = list(self._subscribers[view])
+                if not subscribers:
+                    continue
+                payload = json.dumps(self.get_state(view=view), ensure_ascii=False)
+                for q in subscribers:
+                    try:
+                        q.put_nowait(payload)
+                    except queue.Full:
+                        try:
+                            q.get_nowait()
+                        except queue.Empty:
+                            pass
+                        try:
+                            q.put_nowait(payload)
+                        except queue.Full:
+                            pass
+
+    # ------------------------------------------------------------------
+    # Disk persistence
+    # ------------------------------------------------------------------
+
+    def _save_locked(self) -> None:
+        """Atomically persist current game state to state_path."""
+        self._state_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = self._state_path.with_suffix(".tmp")
+        snapshot = {
+            "version": self._version,
+            "updated_at": self._updated_at,
+            "phase": self._phase,
+            "tv_audio_ready": self._tv_audio_ready,
+            "settings": copy.deepcopy(self._settings),
+            "teams": copy.deepcopy(self._teams),
+            "board_control_team_id": self._board_control_team_id,
+            "played_clue_ids": list(self._played_clue_ids),
+            "active_clue": copy.deepcopy(self._active_clue),
+            "audio_state": copy.deepcopy(self._audio_state),
+            "sfx_counter": self._sfx_counter,
+            "event_counter": self._event_counter,
+            "events": copy.deepcopy(self._events),
+        }
+        with temp_path.open("w", encoding="utf-8") as handle:
+            json.dump(snapshot, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+        os.replace(temp_path, self._state_path)
+
+    def _load_locked(self) -> None:
+        """Restore persisted state from disk if present and valid."""
+        if not self._state_path.exists():
+            return
+        try:
+            raw_text = self._state_path.read_text(encoding="utf-8")
+            data = json.loads(raw_text)
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(data, dict):
+            return
+
+        version = data.get("version")
+        if isinstance(version, int) and not isinstance(version, bool) and version >= 1:
+            self._version = version
+
+        updated_at = data.get("updated_at")
+        if isinstance(updated_at, (int, float)) and not isinstance(updated_at, bool):
+            self._updated_at = float(updated_at)
+
+        phase = data.get("phase")
+        if phase in VALID_PHASES:
+            self._phase = phase
+
+        if isinstance(data.get("tv_audio_ready"), bool):
+            self._tv_audio_ready = data["tv_audio_ready"]
+
+        raw_settings = data.get("settings")
+        if isinstance(raw_settings, dict):
+            if isinstance(raw_settings.get("negative_penalty"), bool):
+                self._settings["negative_penalty"] = raw_settings["negative_penalty"]
+            timer_val = raw_settings.get("answer_timer_sec")
+            if isinstance(timer_val, int) and not isinstance(timer_val, bool):
+                self._settings["answer_timer_sec"] = max(3, min(60, timer_val))
+
+        raw_teams = data.get("teams")
+        restored_teams: list[dict[str, Any]] = []
+        seen_team_ids: set[str] = set()
+        if isinstance(raw_teams, list):
+            for idx, item in enumerate(raw_teams):
+                if not isinstance(item, dict):
+                    continue
+                tid = item.get("id")
+                name = item.get("name")
+                if not isinstance(tid, str) or not tid or tid in seen_team_ids:
+                    continue
+                if not isinstance(name, str) or not name.strip():
+                    continue
+                color = item.get("color")
+                if not isinstance(color, str) or not HEX_COLOR_RE.match(color):
+                    color = TEAM_COLORS[idx % len(TEAM_COLORS)]
+                score = item.get("score", 0)
+                if isinstance(score, bool) or not isinstance(score, int):
+                    score = 0
+                created_at = item.get("created_at")
+                if isinstance(created_at, bool) or not isinstance(created_at, (int, float)):
+                    created_at = time.time() + idx * 0.001
+                seen_team_ids.add(tid)
+                restored_teams.append(
+                    {
+                        "id": tid,
+                        "name": name.strip()[:32],
+                        "color": color.upper(),
+                        "score": score,
+                        "created_at": float(created_at),
+                    }
+                )
+        self._teams = restored_teams
+
+        ctrl_id = data.get("board_control_team_id")
+        if isinstance(ctrl_id, str) and ctrl_id in seen_team_ids:
+            self._board_control_team_id = ctrl_id
+        else:
+            self._board_control_team_id = self._teams[0]["id"] if self._teams else None
+
+        raw_played = data.get("played_clue_ids")
+        played: list[str] = []
+        seen_played: set[str] = set()
+        if isinstance(raw_played, list):
+            for cid in raw_played:
+                if isinstance(cid, str) and cid in self._clue_index and cid not in seen_played:
+                    seen_played.add(cid)
+                    played.append(cid)
+        self._played_clue_ids = played
+
+        sfx_counter = data.get("sfx_counter")
+        if isinstance(sfx_counter, int) and not isinstance(sfx_counter, bool) and sfx_counter >= 0:
+            self._sfx_counter = sfx_counter
+
+        raw_events = data.get("events")
+        restored_events: list[dict[str, Any]] = []
+        if isinstance(raw_events, list):
+            for evt in raw_events[:MAX_EVENTS]:
+                if isinstance(evt, dict) and {"id", "time", "type", "message", "tag"} <= evt.keys():
+                    restored_events.append(
+                        {
+                            "id": evt["id"],
+                            "time": evt["time"],
+                            "type": str(evt["type"]),
+                            "message": str(evt["message"]),
+                            "tag": str(evt["tag"]),
+                        }
+                    )
+        self._events = restored_events
+        event_counter = data.get("event_counter")
+        if isinstance(event_counter, int) and not isinstance(event_counter, bool) and event_counter >= 0:
+            self._event_counter = event_counter
+        else:
+            numeric_ids = [e["id"] for e in self._events if isinstance(e.get("id"), int)]
+            self._event_counter = max(numeric_ids, default=len(self._events))
+
+        raw_audio_state = data.get("audio_state")
+        if isinstance(raw_audio_state, dict):
+            cmd_id = raw_audio_state.get("command_id")
+            if isinstance(cmd_id, int) and not isinstance(cmd_id, bool) and cmd_id >= 0:
+                self._audio_state["command_id"] = cmd_id
+            vol = raw_audio_state.get("volume")
+            if isinstance(vol, (int, float)) and not isinstance(vol, bool):
+                self._audio_state["volume"] = max(0.0, min(1.0, float(vol)))
+
+        raw_active = data.get("active_clue")
+        if self._phase == "clue":
+            if isinstance(raw_active, dict) and isinstance(raw_active.get("clue_id"), str):
+                cid = raw_active["clue_id"]
+                if cid in self._clue_index:
+                    self._active_clue = self._restore_active_clue_locked(raw_active, cid, seen_team_ids)
+                else:
+                    self._phase = "board"
+                    self._active_clue = None
+            else:
+                self._phase = "board"
+                self._active_clue = None
+        else:
+            self._active_clue = None
+
+    def _restore_active_clue_locked(
+        self, raw_active: dict[str, Any], clue_id: str, valid_team_ids: set[str]
+    ) -> dict[str, Any]:
+        """Rebuild a safe active_clue dictionary using current board metadata."""
+        category, clue = self._clue_index[clue_id]
+        is_dd = bool(clue.get("daily_double"))
+        max_val = int(self._board["max_clue_value"])
+
+        dd_team_id = raw_active.get("daily_double_team_id")
+        if not isinstance(dd_team_id, str) or dd_team_id not in valid_team_ids:
+            dd_team_id = self._board_control_team_id if is_dd else None
+        dd_team = self._find_team_locked(dd_team_id) if dd_team_id else None
+        ctrl_score = dd_team["score"] if dd_team else 0
+        wager_max = max(ctrl_score, max_val)
+        wager_min = min(100, wager_max)
+
+        wager = raw_active.get("wager")
+        if isinstance(wager, bool) or not isinstance(wager, int):
+            wager = None
+
+        status = raw_active.get("status")
+        valid_statuses = ("daily_double_wager", "ready", "playing", "buzzed", "awaiting_resume", "revealed")
+        if status not in valid_statuses:
+            status = "daily_double_wager" if is_dd and wager is None else "ready"
+
+        buzzed_team_id = raw_active.get("buzzed_team_id")
+        buzzed_team = self._find_team_locked(buzzed_team_id) if isinstance(buzzed_team_id, str) else None
+        if not buzzed_team:
+            buzzed_team_id = None
+            buzzed_team_name = None
+            buzzed_team_color = None
+            buzzed_at = None
+            answer_deadline = None
+            if status == "buzzed":
+                status = "ready"
+        else:
+            buzzed_team_name = buzzed_team["name"]
+            buzzed_team_color = buzzed_team["color"]
+            raw_bt = raw_active.get("buzzed_at")
+            buzzed_at = float(raw_bt) if isinstance(raw_bt, (int, float)) and not isinstance(raw_bt, bool) else None
+            raw_dl = raw_active.get("answer_deadline")
+            answer_deadline = float(raw_dl) if isinstance(raw_dl, (int, float)) and not isinstance(raw_dl, bool) else None
+
+        locked_out = [
+            tid for tid in raw_active.get("locked_out_team_ids", [])
+            if isinstance(tid, str) and tid in valid_team_ids
+        ]
+
+        half_awarded = bool(raw_active.get("half_awarded", False))
+        half_team_id = raw_active.get("half_awarded_team_id")
+        if not isinstance(half_team_id, str) or half_team_id not in valid_team_ids:
+            half_team_id = None
+        half_pts = raw_active.get("half_points_awarded", 0)
+        if isinstance(half_pts, bool) or not isinstance(half_pts, int):
+            half_pts = 0
+        rem_pts = raw_active.get("remaining_points", wager if (is_dd and wager is not None) else clue["value"])
+        if isinstance(rem_pts, bool) or not isinstance(rem_pts, int):
+            rem_pts = wager if (is_dd and wager is not None) else clue["value"]
+
+        last_judgment = raw_active.get("last_judgment")
+        if not isinstance(last_judgment, dict):
+            last_judgment = None
+
+        return {
+            "clue_id": clue["id"],
+            "category_id": category["id"],
+            "category_name": category["name"],
+            "value": clue["value"],
+            "artist": clue["artist"],
+            "title": clue["title"],
+            "year": clue["year"],
+            "hint": clue["hint"],
+            "is_daily_double": is_dd,
+            "wager": wager,
+            "wager_min": wager_min,
+            "wager_max": wager_max,
+            "daily_double_team_id": dd_team_id if is_dd else None,
+            "status": status,
+            "buzzers_open": bool(raw_active.get("buzzers_open", False)) and not is_dd and status not in ("buzzed", "revealed"),
+            "buzzed_team_id": buzzed_team_id,
+            "buzzed_team_name": buzzed_team_name,
+            "buzzed_team_color": buzzed_team_color,
+            "buzzed_at": buzzed_at,
+            "answer_deadline": answer_deadline,
+            "locked_out_team_ids": locked_out,
+            "half_awarded": half_awarded,
+            "half_awarded_team_id": half_team_id,
+            "half_points_awarded": half_pts,
+            "remaining_points": rem_pts,
+            "last_judgment": copy.deepcopy(last_judgment),
+            "audio": copy.deepcopy(clue["audio"]),
+        }
+
+    # ------------------------------------------------------------------
+    # Internal helpers (must hold self._lock)
+    # ------------------------------------------------------------------
+
+    def _find_team_locked(self, team_id: str | None) -> dict[str, Any] | None:
+        """Find a team dictionary by its ID."""
+        if not team_id:
+            return None
+        for team in self._teams:
+            if team["id"] == team_id:
+                return team
+        return None
+
+    def _compute_ranks_locked(self) -> dict[str, int]:
+        """Compute competition ranks (ties share rank) ordered by descending score."""
+        ordered = sorted(self._teams, key=lambda t: (-t["score"], t["created_at"]))
+        ranks: dict[str, int] = {}
+        prev_score: int | None = None
+        current_rank = 0
+        for idx, team in enumerate(ordered, start=1):
+            if prev_score is None or team["score"] != prev_score:
+                current_rank = idx
+                prev_score = team["score"]
+            ranks[team["id"]] = current_rank
+        return ranks
+
+    def _team_view_locked(self, team: dict[str, Any], ranks: dict[str, int] | None = None) -> dict[str, Any]:
+        """Return a serialized copy of a team including its current rank."""
+        rank_map = ranks if ranks is not None else self._compute_ranks_locked()
+        return {
+            "id": team["id"],
+            "name": team["name"],
+            "color": team["color"],
+            "score": team["score"],
+            "rank": rank_map.get(team["id"], 1),
+            "created_at": team["created_at"],
+        }
+
+    def _next_unused_color_locked(self) -> str:
+        """Select the next unused color from TEAM_COLORS, wrapping cleanly if all are taken."""
+        used = {team["color"].upper() for team in self._teams}
+        for color in TEAM_COLORS:
+            if color.upper() not in used:
+                return color
+        return TEAM_COLORS[len(self._teams) % len(TEAM_COLORS)]
+
+    def _validate_team_name_locked(self, name: Any, exclude_team_id: str | None = None) -> str:
+        """Validate and normalize a team name (1..32 chars, unique case-insensitively)."""
+        if not isinstance(name, str):
+            clean = ""
+        else:
+            clean = name.strip()
+        if not clean:
+            raise ValueError("Tiimin nimi ei voi olla tyhjä.")
+        if len(clean) > 32:
+            raise ValueError("Tiimin nimi saa olla enintään 32 merkkiä.")
+        lowered = clean.casefold()
+        for existing in self._teams:
+            if existing["id"] != exclude_team_id and existing["name"].casefold() == lowered:
+                raise ValueError("Tämän niminen tiimi on jo pelissä.")
+        return clean
+
+    def _log_event_locked(self, event_type: str, message: str, tag: str = "info") -> None:
+        """Prepend an event entry to the rolling 60-item event log."""
+        self._event_counter += 1
+        self._events.insert(
+            0,
+            {
+                "id": self._event_counter,
+                "time": time.time(),
+                "type": event_type,
+                "message": message,
+                "tag": tag,
+            },
+        )
+        del self._events[MAX_EVENTS:]
+
+    def _emit_sfx_locked(self, sfx_type: str) -> None:
+        """Emit a monotonically numbered SFX trigger for the TV display."""
+        self._sfx_counter += 1
+        self._sfx_event = {"id": self._sfx_counter, "type": sfx_type}
+
+    @staticmethod
+    def _resolve_audio_candidate(base_dir: Path, raw_src: str) -> Path:
+        """Resolve a relative audio path against base_dir or base_dir/music safely."""
+        resolved_base = Path(base_dir).resolve()
+        rel_path = raw_src.strip().lstrip("/")
+        search_paths = [resolved_base / rel_path]
+        if not rel_path.lower().startswith("music/"):
+            search_paths.append(resolved_base / "music" / rel_path)
+
+        for raw_candidate in search_paths:
+            candidate = raw_candidate.resolve()
+            if not candidate.is_relative_to(resolved_base):
+                raise ValueError("Virheellinen äänipolku.")
+            if candidate.suffix.lower() in ALLOWED_AUDIO_EXTENSIONS and candidate.is_file():
+                return candidate
+        raise FileNotFoundError("Äänitiedostoa ei löytynyt levyltä.")
+
+    def _resolve_clue_duration_locked(self, audio: dict[str, Any] | None) -> float | None:
+        """Resolve clue playback duration in seconds using WAV headers or demo end_sec."""
+        if not audio:
+            return None
+        if audio.get("type") == "demo" or not audio.get("src"):
+            end_val = audio.get("end_sec")
+            return float(end_val) if isinstance(end_val, (int, float)) and end_val > 0 else 30.0
+
+        raw_src = str(audio.get("src") or "").strip()
+        if not raw_src or raw_src.startswith(("http://", "https://")):
+            return None
+
+        for root in (self._media_dir, self._board_path.resolve().parent.parent):
+            try:
+                candidate = self._resolve_audio_candidate(root, raw_src)
+            except (FileNotFoundError, ValueError):
+                continue
+            mtime = candidate.stat().st_mtime_ns
+            key = str(candidate)
+            cached = self._duration_cache.get(key)
+            if cached is not None and cached[0] == mtime:
+                return cached[1]
+            dur = _probe_audio_duration_sec(candidate)
+            self._duration_cache[key] = (mtime, dur)
+            return dur
+        return None
+
+    def _current_audio_position_locked(self, now: float | None = None) -> float:
+        """Compute current logical audio position in seconds."""
+        pos = float(self._audio_state.get("position_sec") or 0.0)
+        if self._audio_state.get("status") == "playing" and self._audio_state.get("started_at") is not None:
+            ts = time.time() if now is None else now
+            pos += max(0.0, ts - float(self._audio_state["started_at"]))
+        dur = self._audio_state.get("duration_sec")
+        if isinstance(dur, (int, float)) and dur > 0:
+            pos = min(float(dur), pos)
+        return round(max(0.0, pos), 3)
+
+    def _stop_audio_locked(self) -> None:
+        """Reset audio playback state to stopped and advance command_id."""
+        self._audio_state["command_id"] += 1
+        self._audio_state["action"] = "stop"
+        self._audio_state["status"] = "stopped"
+        self._audio_state["clue_id"] = None
+        self._audio_state["audio"] = None
+        self._audio_state["seek_sec"] = 0.0
+        self._audio_state["position_sec"] = 0.0
+        self._audio_state["started_at"] = None
+        self._audio_state["duration_sec"] = None
+
+    def _pause_audio_locked(self) -> None:
+        """Pause audio playback at current logical position and advance command_id."""
+        pos = self._current_audio_position_locked()
+        self._audio_state["position_sec"] = pos
+        self._audio_state["seek_sec"] = pos
+        self._audio_state["started_at"] = None
+        self._audio_state["command_id"] += 1
+        self._audio_state["action"] = "pause"
+        self._audio_state["status"] = "paused"
+
+    def _mark_clue_played_locked(self, clue_id: str) -> None:
+        """Record a clue ID as played if not already marked."""
+        if clue_id not in self._played_clue_ids:
+            self._played_clue_ids.append(clue_id)
+
+    def _commit_locked(self) -> None:
+        """Bump version/timestamp, persist atomically, and broadcast to SSE clients."""
+        self._version += 1
+        self._updated_at = time.time()
+        self._save_locked()
+        self._broadcast()
+
+    def _recalc_dd_bounds_locked(self, active: dict[str, Any], team: dict[str, Any] | None) -> None:
+        """Update Daily Double wager bounds based on the target team's score."""
+        score = team["score"] if team else 0
+        wager_max = max(score, int(self._board["max_clue_value"]))
+        wager_min = 100 if wager_max >= 100 else min(100, wager_max)
+        active["wager_max"] = wager_max
+        active["wager_min"] = wager_min
+
+    # ------------------------------------------------------------------
+    # State projection
+    # ------------------------------------------------------------------
+
+    def _project_audio_locked(
+        self,
+        clue_id: str | None,
+        audio: dict[str, Any] | None,
+        is_host: bool,
+    ) -> dict[str, Any] | None:
+        """Return a safe audio projection, masking local file paths in public view."""
+        if audio is None:
+            return None
+        projected = copy.deepcopy(audio)
+        if not is_host and clue_id and projected.get("type") != "demo":
+            raw_src = str(projected.get("src") or "").strip()
+            if raw_src and not raw_src.startswith(("http://", "https://")):
+                projected["src"] = f"/api/audio/{clue_id}"
+        return projected
+
+    def _project_active_clue_locked(self, is_host: bool) -> dict[str, Any] | None:
+        """Project active_clue for public or host view, enforcing anti-spoiler rules."""
+        ac = self._active_clue
+        if ac is None:
+            return None
+
+        projected: dict[str, Any] = {
+            "clue_id": ac["clue_id"],
+            "category_id": ac["category_id"],
+            "category_name": ac["category_name"],
+            "value": ac["value"],
+            "is_daily_double": ac["is_daily_double"],
+            "wager": ac["wager"],
+            "wager_min": ac["wager_min"],
+            "wager_max": ac["wager_max"],
+            "daily_double_team_id": ac["daily_double_team_id"],
+            "status": ac["status"],
+            "buzzers_open": ac["buzzers_open"],
+            "buzzed_team_id": ac["buzzed_team_id"],
+            "buzzed_team_name": ac["buzzed_team_name"],
+            "buzzed_team_color": ac["buzzed_team_color"],
+            "buzzed_at": ac["buzzed_at"],
+            "answer_deadline": ac["answer_deadline"],
+            "locked_out_team_ids": list(ac["locked_out_team_ids"]),
+            "half_awarded": ac["half_awarded"],
+            "half_awarded_team_id": ac["half_awarded_team_id"],
+            "half_points_awarded": ac["half_points_awarded"],
+            "remaining_points": ac["remaining_points"],
+            "last_judgment": copy.deepcopy(ac["last_judgment"]),
+            "audio": self._project_audio_locked(ac["clue_id"], ac["audio"], is_host),
+        }
+
+        reveal_payload = {
+            "artist": ac["artist"],
+            "title": ac["title"],
+            "year": ac["year"],
+            "hint": ac["hint"],
+        }
+
+        if is_host:
+            projected["artist"] = ac["artist"]
+            projected["title"] = ac["title"]
+            projected["year"] = ac["year"]
+            projected["hint"] = ac["hint"]
+            if ac["status"] == "revealed":
+                projected["reveal"] = reveal_payload
+        else:
+            # CRITICAL ANTI-SPOILER: never expose song metadata in public view until revealed.
+            if ac["status"] == "revealed":
+                projected["reveal"] = reveal_payload
+
+        return projected
+
+    def get_state(self, view: str = "public") -> dict[str, Any]:
+        """Return a thread-safe state snapshot projected for 'public' or 'host' view."""
+        is_host = view == "host"
+        with self._lock:
+            ranks = self._compute_ranks_locked()
+            ordered_teams = sorted(self._teams, key=lambda t: (-t["score"], t["created_at"]))
+            teams_out = [self._team_view_locked(team, ranks) for team in ordered_teams]
+
+            played_set = set(self._played_clue_ids)
+            categories_out: list[dict[str, Any]] = []
+            for cat in self._board["categories"]:
+                clues_out: list[dict[str, Any]] = []
+                for clue in cat["clues"]:
+                    if is_host:
+                        clues_out.append(
+                            {
+                                "id": clue["id"],
+                                "value": clue["value"],
+                                "played": clue["id"] in played_set,
+                                "artist": clue["artist"],
+                                "title": clue["title"],
+                                "year": clue["year"],
+                                "hint": clue["hint"],
+                                "daily_double": clue["daily_double"],
+                                "audio": copy.deepcopy(clue["audio"]),
+                            }
+                        )
+                    else:
+                        # CRITICAL ANTI-SPOILER: public board clues must only expose id, value, played.
+                        clues_out.append(
+                            {
+                                "id": clue["id"],
+                                "value": clue["value"],
+                                "played": clue["id"] in played_set,
+                            }
+                        )
+                categories_out.append(
+                    {
+                        "id": cat["id"],
+                        "name": cat["name"],
+                        "clues": clues_out,
+                    }
+                )
+
+            audio_state_out = copy.deepcopy(self._audio_state)
+            audio_state_out["audio"] = self._project_audio_locked(
+                self._audio_state.get("clue_id"),
+                self._audio_state.get("audio"),
+                is_host,
+            )
+
+            return {
+                "version": self._version,
+                "updated_at": self._updated_at,
+                "server_now": time.time(),
+                "phase": self._phase,
+                "board_title": self._board["title"],
+                "board_subtitle": self._board["subtitle"],
+                "max_clue_value": self._board["max_clue_value"],
+                "tv_audio_ready": self._tv_audio_ready,
+                "settings": copy.deepcopy(self._settings),
+                "teams": teams_out,
+                "board_control_team_id": self._board_control_team_id,
+                "played_clue_ids": list(self._played_clue_ids),
+                "categories": categories_out,
+                "active_clue": self._project_active_clue_locked(is_host),
+                "audio_state": audio_state_out,
+                "sfx_event": copy.deepcopy(self._sfx_event),
+                "events": copy.deepcopy(self._events),
+            }
+
+    def resolve_clue_audio_path(
+        self,
+        clue_id: str,
+        base_dir: Path,
+        allow_unplayed: bool = False,
+    ) -> Path:
+        """Resolve and authorize a local audio file path for a clue without leaking filenames."""
+        with self._lock:
+            if clue_id not in self._clue_index:
+                raise FileNotFoundError("Kappaletta ei löydy.")
+            is_active = self._active_clue is not None and self._active_clue["clue_id"] == clue_id
+            is_played = clue_id in self._played_clue_ids
+            if not allow_unplayed and not is_active and not is_played:
+                raise PermissionError("Äänitiedosto ei ole vielä saatavilla.")
+
+            _, clue = self._clue_index[clue_id]
+            audio = clue.get("audio") or {}
+            raw_src = str(audio.get("src") or "").strip()
+            if audio.get("type") == "demo" or not raw_src:
+                raise FileNotFoundError("Kappaleella ei ole äänitiedostoa.")
+
+        return self._resolve_audio_candidate(base_dir, raw_src)
+
+    def resolve_preview_audio_path(self, rel_src: str, base_dir: Path) -> Path:
+        """Resolve an arbitrary local audio file path safely for host editor preview."""
+        if not isinstance(rel_src, str) or not rel_src.strip():
+            raise FileNotFoundError("Äänitiedoston polku puuttuu.")
+        return self._resolve_audio_candidate(base_dir, rel_src)
+
+    def scan_audio_files(self, base_dir: Path) -> list[dict[str, Any]]:
+        """Recursively scan base_dir for supported local audio files and extract metadata guesses."""
+        resolved_base = Path(base_dir).resolve()
+        results: list[dict[str, Any]] = []
+
+        for current_root, dir_names, file_names in os.walk(resolved_base):
+            dir_names[:] = sorted(
+                d for d in dir_names
+                if not d.startswith(".") and d.lower() not in EXCLUDED_SCAN_DIRS
+            )
+            root_path = Path(current_root)
+            for fname in sorted(file_names):
+                file_path = root_path / fname
+                if file_path.suffix.lower() not in ALLOWED_AUDIO_EXTENSIONS:
+                    continue
+                rel_path = file_path.relative_to(resolved_base).as_posix()
+                rel_parent = file_path.parent.relative_to(resolved_base).as_posix()
+                folder_label = "" if rel_parent == "." else rel_parent
+                guessed_artist, guessed_album, guessed_title = _parse_audio_filename_metadata(
+                    folder_label,
+                    file_path.stem,
+                )
+                dur = _probe_audio_duration_sec(file_path)
+                results.append(
+                    {
+                        "path": rel_path,
+                        "folder": folder_label or "Juuri",
+                        "filename": file_path.name,
+                        "guessed_artist": guessed_artist,
+                        "guessed_album": guessed_album,
+                        "guessed_title": guessed_title,
+                        "duration_sec": dur,
+                    }
+                )
+
+        results.sort(key=lambda item: (item["folder"].casefold(), item["filename"].casefold()))
+        return results
+
+    def get_board_config(self) -> dict[str, Any]:
+        """Return a deep copy of the editable board configuration."""
+        with self._lock:
+            return copy.deepcopy(serialize_board_for_disk(self._board))
+
+    def save_board_config(self, raw_board: Any) -> dict[str, Any]:
+        """Validate, atomically save to board.json, and live-reload the board."""
+        normalized = validate_board_data(raw_board)
+        disk_payload = serialize_board_for_disk(normalized)
+
+        with self._lock:
+            self._board_path.parent.mkdir(parents=True, exist_ok=True)
+            temp_path = self._board_path.with_suffix(".tmp")
+            with temp_path.open("w", encoding="utf-8") as handle:
+                json.dump(disk_payload, handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+                handle.flush()
+            os.replace(temp_path, self._board_path)
+
+            self._board = normalized
+            self._reconcile_board_locked("LAUTA_TALLENNETTU", "Pelilauta tallennettiin ja päivitettiin.")
+            return copy.deepcopy(disk_payload)
+
+    # ------------------------------------------------------------------
+    # State machine mutations
+    # ------------------------------------------------------------------
+
+    def register_team(
+        self,
+        name: str,
+        color: str | None = None,
+        reconnect_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Register a new team or reconnect an existing team by reconnect_id."""
+        with self._lock:
+            clean_name = name.strip() if isinstance(name, str) else ""
+            if not clean_name:
+                raise ValueError("Tiimin nimi ei voi olla tyhjä.")
+            if len(clean_name) > 32:
+                raise ValueError("Tiimin nimi saa olla enintään 32 merkkiä.")
+
+            if reconnect_id:
+                existing = self._find_team_locked(reconnect_id)
+                if existing is not None:
+                    changed = False
+                    if isinstance(color, str) and HEX_COLOR_RE.match(color.strip()):
+                        new_color = color.strip().upper()
+                        if existing["color"] != new_color:
+                            existing["color"] = new_color
+                            if self._active_clue and self._active_clue["buzzed_team_id"] == existing["id"]:
+                                self._active_clue["buzzed_team_color"] = new_color
+                            changed = True
+                    if changed:
+                        self._commit_locked()
+                    return self._team_view_locked(existing)
+
+            self._validate_team_name_locked(clean_name)
+
+            if isinstance(color, str) and HEX_COLOR_RE.match(color.strip()):
+                chosen_color = color.strip().upper()
+            else:
+                chosen_color = self._next_unused_color_locked()
+
+            team = {
+                "id": uuid.uuid4().hex[:12],
+                "name": clean_name,
+                "color": chosen_color,
+                "score": 0,
+                "created_at": time.time(),
+            }
+            self._teams.append(team)
+            if self._board_control_team_id is None:
+                self._board_control_team_id = team["id"]
+
+            self._log_event_locked("TIIMI_LIITTYI", f"Tiimi '{clean_name}' liittyi peliin.", "team")
+            self._commit_locked()
+            return self._team_view_locked(team)
+
+    def update_team(
+        self,
+        team_id: str,
+        name: str | None = None,
+        color: str | None = None,
+        score: int | None = None,
+        score_delta: int | None = None,
+    ) -> dict[str, Any]:
+        """Update a team's name, color, absolute score, or score delta."""
+        with self._lock:
+            team = self._find_team_locked(team_id)
+            if team is None:
+                raise ValueError("Tiimiä ei löydy.")
+
+            changes: list[str] = []
+            if name is not None:
+                clean_name = self._validate_team_name_locked(name, exclude_team_id=team_id)
+                if clean_name != team["name"]:
+                    team["name"] = clean_name
+                    if self._active_clue and self._active_clue["buzzed_team_id"] == team_id:
+                        self._active_clue["buzzed_team_name"] = clean_name
+                    changes.append(f"nimi -> {clean_name}")
+
+            if color is not None:
+                if not isinstance(color, str) or not HEX_COLOR_RE.match(color.strip()):
+                    raise ValueError("Virheellinen värikoodi.")
+                new_color = color.strip().upper()
+                if new_color != team["color"]:
+                    team["color"] = new_color
+                    if self._active_clue and self._active_clue["buzzed_team_id"] == team_id:
+                        self._active_clue["buzzed_team_color"] = new_color
+                    changes.append(f"väri -> {new_color}")
+
+            if score is not None:
+                parsed_score = _parse_int(score, "Pistemäärän tulee olla kokonaisluku.")
+                team["score"] = parsed_score
+                changes.append(f"pisteet = {parsed_score}")
+            elif score_delta is not None:
+                parsed_delta = _parse_int(score_delta, "Pistemuutoksen tulee olla kokonaisluku.")
+                team["score"] += parsed_delta
+                sign = "+" if parsed_delta >= 0 else ""
+                changes.append(f"pisteet {sign}{parsed_delta} -> {team['score']}")
+
+            if (
+                self._active_clue
+                and self._active_clue["is_daily_double"]
+                and self._active_clue["daily_double_team_id"] == team_id
+                and self._active_clue["status"] == "daily_double_wager"
+            ):
+                self._recalc_dd_bounds_locked(self._active_clue, team)
+
+            detail = ", ".join(changes) if changes else "ei muutoksia"
+            self._log_event_locked("TIIMI_PAIVITETTY", f"{team['name']}: {detail}.", "team")
+            self._commit_locked()
+            return self._team_view_locked(team)
+
+    def delete_team(self, team_id: str) -> None:
+        """Remove a team from the game and cleanly update board control and active clue refs."""
+        with self._lock:
+            team = self._find_team_locked(team_id)
+            if team is None:
+                raise ValueError("Tiimiä ei löydy.")
+            removed_name = team["name"]
+            self._teams = [t for t in self._teams if t["id"] != team_id]
+
+            if self._board_control_team_id == team_id:
+                self._board_control_team_id = self._teams[0]["id"] if self._teams else None
+
+            if self._active_clue is not None:
+                ac = self._active_clue
+                if ac["buzzed_team_id"] == team_id:
+                    ac["buzzed_team_id"] = None
+                    ac["buzzed_team_name"] = None
+                    ac["buzzed_team_color"] = None
+                    ac["buzzed_at"] = None
+                    ac["answer_deadline"] = None
+                    if ac["status"] == "buzzed":
+                        ac["status"] = "ready"
+                        ac["buzzers_open"] = False
+                if ac["daily_double_team_id"] == team_id:
+                    ac["daily_double_team_id"] = self._board_control_team_id
+                    ctrl_team = self._find_team_locked(self._board_control_team_id)
+                    self._recalc_dd_bounds_locked(ac, ctrl_team)
+                if team_id in ac["locked_out_team_ids"]:
+                    ac["locked_out_team_ids"] = [tid for tid in ac["locked_out_team_ids"] if tid != team_id]
+                if ac["half_awarded_team_id"] == team_id:
+                    ac["half_awarded_team_id"] = None
+
+            self._log_event_locked("TIIMI_POISTETTU", f"Tiimi '{removed_name}' poistettiin pelistä.", "team")
+            self._commit_locked()
+
+    def set_board_control(self, team_id: str | None) -> None:
+        """Assign board control to an existing team or clear it (None)."""
+        with self._lock:
+            if team_id is not None:
+                team = self._find_team_locked(team_id)
+                if team is None:
+                    raise ValueError("Tiimiä ei löydy.")
+                msg = f"Valintavuoro siirrettiin tiimille '{team['name']}'."
+            else:
+                msg = "Valintavuoro tyhjennettiin."
+            self._board_control_team_id = team_id
+            self._log_event_locked("VUORO_VAIHDETTU", msg, "info")
+            self._commit_locked()
+
+    def update_settings(
+        self,
+        negative_penalty: bool | None = None,
+        answer_timer_sec: int | None = None,
+    ) -> None:
+        """Update configurable host game rules."""
+        with self._lock:
+            if negative_penalty is not None:
+                if not isinstance(negative_penalty, bool):
+                    raise ValueError("Miinuspisteasetuksen tulee olla totuusarvo.")
+                self._settings["negative_penalty"] = negative_penalty
+
+            if answer_timer_sec is not None:
+                timer = _parse_int(answer_timer_sec, "Vastausajan tulee olla kokonaisluku välillä 3–60.")
+                if not 3 <= timer <= 60:
+                    raise ValueError("Vastausajan tulee olla 3–60 sekuntia.")
+                self._settings["answer_timer_sec"] = timer
+
+            penalty_txt = "päällä" if self._settings["negative_penalty"] else "pois"
+            self._log_event_locked(
+                "ASETUKSET",
+                f"Asetukset päivitetty: miinuspisteet {penalty_txt}, vastausaika {self._settings['answer_timer_sec']} s.",
+                "info",
+            )
+            self._commit_locked()
+
+    def set_tv_audio_ready(self, ready: bool) -> bool:
+        """Record whether the TV browser has unlocked Web Audio / media playback."""
+        with self._lock:
+            self._tv_audio_ready = bool(ready)
+            self._commit_locked()
+            return self._tv_audio_ready
+
+    def set_phase(self, phase: str) -> None:
+        """Transition game phase to 'lobby', 'board', or 'finished'."""
+        with self._lock:
+            if phase not in HOST_SET_PHASES:
+                raise ValueError("Virheellinen pelivaihe.")
+            self._active_clue = None
+            self._stop_audio_locked()
+            self._phase = phase
+            if phase == "finished":
+                self._emit_sfx_locked("fanfare")
+            labels = {
+                "lobby": "Aula",
+                "board": "Pelilauta",
+                "finished": "Loppupodium",
+            }
+            self._log_event_locked("VAIHE", f"Pelivaihe vaihdettiin: {labels[phase]}.", "info")
+            self._commit_locked()
+
+    def select_clue(self, clue_id: str) -> None:
+        """Activate a clue from the board and prepare standard or Daily Double flow."""
+        with self._lock:
+            if self._phase not in ("board", "clue"):
+                raise ValueError("Kappaleen voi valita vain pelilauta- tai kappalevaiheessa.")
+            if not isinstance(clue_id, str) or clue_id not in self._clue_index:
+                raise ValueError("Kappaletta ei löydy pelilaudalta.")
+            if clue_id in self._played_clue_ids:
+                raise ValueError("Tämä kappale on jo pelattu.")
+
+            category, clue = self._clue_index[clue_id]
+            self._stop_audio_locked()
+            clue_start_sec = float(clue["audio"].get("start_sec", 0) or 0)
+            self._audio_state["clue_id"] = clue["id"]
+            self._audio_state["audio"] = copy.deepcopy(clue["audio"])
+            self._audio_state["position_sec"] = clue_start_sec
+            self._audio_state["seek_sec"] = clue_start_sec
+            self._audio_state["duration_sec"] = self._resolve_clue_duration_locked(clue["audio"])
+
+            controlling_team = self._find_team_locked(self._board_control_team_id)
+            if controlling_team is None and self._teams:
+                controlling_team = self._teams[0]
+            controlling_id = controlling_team["id"] if controlling_team else None
+            controlling_score = controlling_team["score"] if controlling_team else 0
+
+            is_dd = bool(clue.get("daily_double"))
+            wager_max = max(controlling_score, int(self._board["max_clue_value"]))
+            wager_min = 100 if wager_max >= 100 else min(100, wager_max)
+
+            self._active_clue = {
+                "clue_id": clue["id"],
+                "category_id": category["id"],
+                "category_name": category["name"],
+                "value": clue["value"],
+                "artist": clue["artist"],
+                "title": clue["title"],
+                "year": clue["year"],
+                "hint": clue["hint"],
+                "is_daily_double": is_dd,
+                "wager": None,
+                "wager_min": wager_min,
+                "wager_max": wager_max,
+                "daily_double_team_id": controlling_id if is_dd else None,
+                "status": "daily_double_wager" if is_dd else "ready",
+                "buzzers_open": False,
+                "buzzed_team_id": None,
+                "buzzed_team_name": None,
+                "buzzed_team_color": None,
+                "buzzed_at": None,
+                "answer_deadline": None,
+                "locked_out_team_ids": [],
+                "half_awarded": False,
+                "half_awarded_team_id": None,
+                "half_points_awarded": 0,
+                "remaining_points": clue["value"],
+                "last_judgment": None,
+                "audio": copy.deepcopy(clue["audio"]),
+            }
+
+            if is_dd:
+                self._emit_sfx_locked("daily_double")
+            self._phase = "clue"
+            dd_suffix = " — TUPLAPOTTI!" if is_dd else ""
+            self._log_event_locked(
+                "KAPPALE_VALITTU",
+                f"Valittu {category['name']} ({clue['value']} p){dd_suffix}",
+                "clue",
+            )
+            self._commit_locked()
+
+    def cancel_clue(self) -> None:
+        """Cancel the current clue and return to the board without marking it played."""
+        with self._lock:
+            if self._phase != "clue" or self._active_clue is None:
+                raise ValueError("Ei aktiivista kappaletta peruutettavaksi.")
+            cat_name = self._active_clue["category_name"]
+            val = self._active_clue["value"]
+            self._stop_audio_locked()
+            self._active_clue = None
+            self._phase = "board"
+            self._log_event_locked("KAPPALE_PERUUTETTU", f"Kappale {cat_name} ({val} p) peruutettiin.", "warn")
+            self._commit_locked()
+
+    def set_daily_double_wager(self, wager: int, team_id: str | None = None) -> None:
+        """Set the Daily Double wager (and optionally the wagering team)."""
+        with self._lock:
+            ac = self._active_clue
+            if ac is None or not ac["is_daily_double"] or ac["status"] not in ("daily_double_wager", "ready"):
+                raise ValueError("Tuplapotin panosta ei voi asettaa tässä tilassa.")
+
+            if team_id is not None and str(team_id).strip():
+                team = self._find_team_locked(str(team_id).strip())
+                if team is None:
+                    raise ValueError("Tiimiä ei löydy.")
+                ac["daily_double_team_id"] = team["id"]
+                self._board_control_team_id = team["id"]
+                self._recalc_dd_bounds_locked(ac, team)
+            else:
+                team = self._find_team_locked(ac["daily_double_team_id"])
+                if team is None:
+                    team = self._find_team_locked(self._board_control_team_id) or (self._teams[0] if self._teams else None)
+                    if team is None:
+                        raise ValueError("Pelissä ei ole tiimejä tuplapottia varten.")
+                    ac["daily_double_team_id"] = team["id"]
+                    self._board_control_team_id = team["id"]
+                    self._recalc_dd_bounds_locked(ac, team)
+
+            wager_val = _parse_int(wager, "Panoksen tulee olla kokonaisluku.")
+            if not ac["wager_min"] <= wager_val <= ac["wager_max"]:
+                raise ValueError(f"Panoksen tulee olla välillä {ac['wager_min']}–{ac['wager_max']}.")
+
+            ac["wager"] = wager_val
+            ac["remaining_points"] = wager_val
+            ac["buzzed_team_id"] = team["id"]
+            ac["buzzed_team_name"] = team["name"]
+            ac["buzzed_team_color"] = team["color"]
+            ac["status"] = "ready"
+
+            self._log_event_locked(
+                "TUPLAPOTTI_PANOS",
+                f"{team['name']} asetti tuplapottipanoksen: {wager_val} p.",
+                "clue",
+            )
+            self._commit_locked()
+
+    def start_daily_double_timer(self) -> None:
+        """Start the answer countdown timer for the active Daily Double clue."""
+        with self._lock:
+            ac = self._active_clue
+            if ac is None or not ac["is_daily_double"] or ac["status"] == "revealed":
+                raise ValueError("Tuplapotin ajastinta ei voi käynnistää tässä tilassa.")
+            ac["answer_deadline"] = time.time() + self._settings["answer_timer_sec"]
+            self._commit_locked()
+
+    def control_audio(
+        self,
+        action: str,
+        volume: float | None = None,
+        seek_sec: float | None = None,
+        delta_sec: float | None = None,
+    ) -> None:
+        """Control TV audio playback (play, pause, stop, restart, volume, seek, skip)."""
+        with self._lock:
+            if action not in VALID_AUDIO_ACTIONS:
+                raise ValueError("Tuntematon äänikomento.")
+
+            now = time.time()
+
+            if action == "volume":
+                parsed_vol = _parse_float(volume, "Äänenvoimakkuuden tulee olla luku välillä 0.0–1.0.")
+                self._audio_state["volume"] = max(0.0, min(1.0, parsed_vol))
+                self._audio_state["command_id"] += 1
+                self._audio_state["action"] = action
+            elif action == "seek":
+                parsed_seek = max(0.0, _parse_float(seek_sec, "Sijainnin tulee olla ei-negatiivinen luku."))
+                dur = self._audio_state.get("duration_sec")
+                if isinstance(dur, (int, float)) and dur > 0:
+                    parsed_seek = min(float(dur), parsed_seek)
+                parsed_seek = round(parsed_seek, 3)
+                self._audio_state["position_sec"] = parsed_seek
+                self._audio_state["seek_sec"] = parsed_seek
+                self._audio_state["started_at"] = now if self._audio_state["status"] == "playing" else None
+                self._audio_state["command_id"] += 1
+                self._audio_state["action"] = action
+            elif action == "skip":
+                parsed_delta = _parse_float(delta_sec, "Pikakelauksen arvon tulee olla luku.")
+                ac = self._active_clue
+                if ac is not None and self._audio_state["clue_id"] != ac["clue_id"]:
+                    self._audio_state["clue_id"] = ac["clue_id"]
+                    self._audio_state["audio"] = copy.deepcopy(ac["audio"])
+                    self._audio_state["duration_sec"] = self._resolve_clue_duration_locked(ac["audio"])
+                    self._audio_state["position_sec"] = float(ac["audio"].get("start_sec", 0) or 0)
+                elif ac is None and self._audio_state["clue_id"] is None:
+                    raise ValueError("Ei aktiivista kappaletta kelattavaksi.")
+
+                cur_pos = self._current_audio_position_locked(now)
+                new_pos = max(0.0, cur_pos + parsed_delta)
+                dur = self._audio_state.get("duration_sec")
+                if isinstance(dur, (int, float)) and dur > 0:
+                    new_pos = min(max(0.0, float(dur) - 0.25), new_pos)
+                new_pos = round(new_pos, 3)
+
+                self._audio_state["position_sec"] = new_pos
+                self._audio_state["seek_sec"] = new_pos
+                self._audio_state["started_at"] = now if self._audio_state["status"] == "playing" else None
+                self._audio_state["command_id"] += 1
+                self._audio_state["action"] = "seek"
+            elif action == "pause":
+                if seek_sec is not None:
+                    parsed_pause_seek = round(max(0.0, _parse_float(seek_sec, "Virheellinen sekuntiarvo.")), 3)
+                    self._audio_state["position_sec"] = parsed_pause_seek
+                    self._audio_state["seek_sec"] = parsed_pause_seek
+                    self._audio_state["started_at"] = None
+                    self._audio_state["command_id"] += 1
+                    self._audio_state["action"] = action
+                    self._audio_state["status"] = "paused"
+                else:
+                    self._pause_audio_locked()
+            elif action == "stop":
+                self._stop_audio_locked()
+            else:
+                # "play" or "restart"
+                ac = self._active_clue
+                if ac is None:
+                    raise ValueError("Ei aktiivista kappaletta toistettavaksi.")
+                start_sec = float(ac["audio"].get("start_sec", 0) or 0)
+                dur = self._resolve_clue_duration_locked(ac["audio"])
+                is_new_clue = self._audio_state["clue_id"] != ac["clue_id"]
+                if action == "restart" or is_new_clue or self._audio_state["status"] == "stopped":
+                    next_pos = start_sec
+                elif seek_sec is not None:
+                    next_pos = max(0.0, _parse_float(seek_sec, "Virheellinen sekuntiarvo."))
+                else:
+                    next_pos = self._current_audio_position_locked(now)
+
+                next_pos = round(next_pos, 3)
+                self._audio_state["position_sec"] = next_pos
+                self._audio_state["seek_sec"] = next_pos
+                self._audio_state["started_at"] = now
+                self._audio_state["duration_sec"] = dur
+                self._audio_state["command_id"] += 1
+                self._audio_state["action"] = action
+                self._audio_state["clue_id"] = ac["clue_id"]
+                self._audio_state["audio"] = copy.deepcopy(ac["audio"])
+                self._audio_state["status"] = "playing"
+
+                if ac["status"] in ("ready", "awaiting_resume"):
+                    ac["status"] = "playing"
+                    if not ac["is_daily_double"]:
+                        ac["buzzers_open"] = True
+
+            self._commit_locked()
+
+    def set_buzzers_open(self, open_flag: bool) -> None:
+        """Manually open or close buzzers for a standard active clue."""
+        with self._lock:
+            ac = self._active_clue
+            if ac is None:
+                raise ValueError("Ei aktiivista kappaletta.")
+            if ac["is_daily_double"]:
+                raise ValueError("Tuplapotissa summerit eivät ole avoinna muille tiimeille.")
+            if ac["status"] in ("buzzed", "revealed"):
+                raise ValueError("Summereita ei voi muuttaa tässä tilassa.")
+
+            is_open = bool(open_flag)
+            ac["buzzers_open"] = is_open
+            if is_open and ac["status"] in ("ready", "awaiting_resume"):
+                ac["status"] = "playing"
+            self._commit_locked()
+
+    def buzz(self, team_id: str) -> dict[str, Any]:
+        """Process a player buzzer press atomically under the engine lock."""
+        with self._lock:
+            if self._phase != "clue" or self._active_clue is None:
+                return {"ok": False, "accepted": False, "reason": "no_active_clue"}
+
+            ac = self._active_clue
+            if ac["is_daily_double"]:
+                return {"ok": False, "accepted": False, "reason": "daily_double"}
+
+            team = self._find_team_locked(team_id)
+            if team is None:
+                return {"ok": False, "accepted": False, "reason": "unknown_team"}
+
+            if team_id in ac["locked_out_team_ids"]:
+                return {"ok": False, "accepted": False, "reason": "locked_out"}
+
+            if ac["status"] == "buzzed":
+                buzzed_at = ac["buzzed_at"] or time.time()
+                delta_ms = max(1, int(round((time.time() - buzzed_at) * 1000)))
+                return {
+                    "ok": False,
+                    "accepted": False,
+                    "reason": "already_buzzed",
+                    "delta_ms": delta_ms,
+                    "winner_team_name": ac["buzzed_team_name"],
+                }
+
+            if not ac["buzzers_open"] or ac["status"] == "revealed":
+                return {"ok": False, "accepted": False, "reason": "buzzers_closed"}
+
+            now = time.time()
+            ac["status"] = "buzzed"
+            ac["buzzers_open"] = False
+            ac["buzzed_team_id"] = team["id"]
+            ac["buzzed_team_name"] = team["name"]
+            ac["buzzed_team_color"] = team["color"]
+            ac["buzzed_at"] = now
+            ac["answer_deadline"] = now + self._settings["answer_timer_sec"]
+
+            self._pause_audio_locked()
+            self._emit_sfx_locked("buzz")
+            self._log_event_locked("PAINALLUS", f"{team['name']} painoi summeria!", "buzz")
+            self._commit_locked()
+            return {
+                "ok": True,
+                "accepted": True,
+                "team": self._team_view_locked(team),
+            }
+
+    def clear_buzz(self) -> None:
+        """Clear an accidental buzz without locking out the team or changing scores."""
+        with self._lock:
+            ac = self._active_clue
+            if ac is None or ac["is_daily_double"] or ac["status"] != "buzzed":
+                raise ValueError("Ei nollattavaa summeripainallusta.")
+            team_name = ac["buzzed_team_name"] or "Tiimi"
+            ac["buzzed_team_id"] = None
+            ac["buzzed_team_name"] = None
+            ac["buzzed_team_color"] = None
+            ac["buzzed_at"] = None
+            ac["answer_deadline"] = None
+            ac["status"] = "ready"
+            ac["buzzers_open"] = False
+            self._log_event_locked("PAINALLUS_NOLLATTU", f"Tiimin '{team_name}' painallus nollattiin.", "warn")
+            self._commit_locked()
+
+    def judge(self, result: str) -> None:
+        """Judge an active answer as 'full', 'half', or 'wrong' and update scores/flow."""
+        with self._lock:
+            ac = self._active_clue
+            if ac is None:
+                raise ValueError("Ei aktiivista kappaletta arvioitavaksi.")
+            if result not in VALID_JUDGMENTS:
+                raise ValueError("Virheellinen tuomio.")
+            if ac["status"] == "revealed":
+                raise ValueError("Kappaleen vastaus on jo paljastettu.")
+
+            if ac["is_daily_double"]:
+                if ac["wager"] is None or ac["status"] == "daily_double_wager":
+                    raise ValueError("Tuplapotin panos on asetettava ennen arviointia.")
+                target_team_id = ac["daily_double_team_id"]
+            else:
+                if ac["status"] != "buzzed" or not ac["buzzed_team_id"]:
+                    raise ValueError("Kukaan tiimi ei ole painanut summeria.")
+                target_team_id = ac["buzzed_team_id"]
+
+            team = self._find_team_locked(target_team_id)
+            if team is None:
+                raise ValueError("Arvioitavaa tiimiä ei löydy.")
+
+            effective_value = ac["wager"] if ac["is_daily_double"] else ac["value"]
+
+            if result == "full":
+                pts = ac["remaining_points"]
+                team["score"] += pts
+                self._board_control_team_id = target_team_id
+                ac["last_judgment"] = {
+                    "result": "full",
+                    "team_id": target_team_id,
+                    "team_name": team["name"],
+                    "points_delta": pts,
+                }
+                ac["buzzers_open"] = False
+                ac["answer_deadline"] = None
+                ac["status"] = "revealed"
+                self._mark_clue_played_locked(ac["clue_id"])
+                self._pause_audio_locked()
+                self._emit_sfx_locked("correct")
+                self._log_event_locked("TUOMIO", f"{team['name']} tiesi oikein (+{pts} p)!", "success")
+
+            elif result == "half":
+                if ac["half_awarded"]:
+                    raise ValueError("Puolikkaat pisteet on jo jaettu tällä kappaleella.")
+                half_pts = effective_value // 2
+                team["score"] += half_pts
+                ac["half_awarded"] = True
+                ac["half_awarded_team_id"] = target_team_id
+                ac["half_points_awarded"] = half_pts
+                ac["remaining_points"] = effective_value - half_pts
+                if target_team_id not in ac["locked_out_team_ids"]:
+                    ac["locked_out_team_ids"].append(target_team_id)
+
+                ac["buzzed_team_id"] = None
+                ac["buzzed_team_name"] = None
+                ac["buzzed_team_color"] = None
+                ac["buzzed_at"] = None
+                ac["answer_deadline"] = None
+                ac["buzzers_open"] = False
+                ac["last_judgment"] = {
+                    "result": "half",
+                    "team_id": target_team_id,
+                    "team_name": team["name"],
+                    "points_delta": half_pts,
+                }
+                self._emit_sfx_locked("half")
+                self._log_event_locked(
+                    "TUOMIO",
+                    f"{team['name']} sai puolikkaat pisteet (+{half_pts} p).",
+                    "info",
+                )
+
+                no_eligible_left = all(t["id"] in ac["locked_out_team_ids"] for t in self._teams)
+                if ac["is_daily_double"] or no_eligible_left:
+                    self._board_control_team_id = target_team_id
+                    ac["status"] = "revealed"
+                    self._mark_clue_played_locked(ac["clue_id"])
+                    self._pause_audio_locked()
+                else:
+                    ac["status"] = "awaiting_resume"
+
+            else:  # result == "wrong"
+                penalty = ac["remaining_points"] if self._settings["negative_penalty"] else 0
+                team["score"] -= penalty
+                if target_team_id not in ac["locked_out_team_ids"]:
+                    ac["locked_out_team_ids"].append(target_team_id)
+
+                ac["buzzed_team_id"] = None
+                ac["buzzed_team_name"] = None
+                ac["buzzed_team_color"] = None
+                ac["buzzed_at"] = None
+                ac["answer_deadline"] = None
+                ac["buzzers_open"] = False
+                ac["last_judgment"] = {
+                    "result": "wrong",
+                    "team_id": target_team_id,
+                    "team_name": team["name"],
+                    "points_delta": -penalty,
+                }
+                self._emit_sfx_locked("wrong")
+                penalty_txt = f"-{penalty} p" if penalty > 0 else "0 p"
+                self._log_event_locked("TUOMIO", f"{team['name']} vastasi väärin ({penalty_txt}).", "error")
+
+                if ac["is_daily_double"]:
+                    ac["status"] = "revealed"
+                    self._mark_clue_played_locked(ac["clue_id"])
+                    self._pause_audio_locked()
+                else:
+                    ac["status"] = "awaiting_resume"
+
+            self._commit_locked()
+
+    def resume_steal(self) -> None:
+        """Resume audio playback and reopen buzzers for remaining eligible teams."""
+        with self._lock:
+            ac = self._active_clue
+            if ac is None or ac["status"] != "awaiting_resume" or ac["is_daily_double"]:
+                raise ValueError("Ryöstöä ei voi avata tässä tilassa.")
+            has_eligible = any(t["id"] not in ac["locked_out_team_ids"] for t in self._teams)
+            if not has_eligible:
+                raise ValueError("Kaikki tiimit ovat lukittuna — paljasta vastaus.")
+
+            ac["status"] = "playing"
+            ac["buzzers_open"] = True
+            self._audio_state["command_id"] += 1
+            self._audio_state["action"] = "play"
+            self._audio_state["status"] = "playing"
+            self._audio_state["clue_id"] = ac["clue_id"]
+            self._audio_state["audio"] = copy.deepcopy(ac["audio"])
+            self._audio_state["started_at"] = time.time()
+            self._audio_state["duration_sec"] = self._resolve_clue_duration_locked(ac["audio"])
+            self._audio_state["seek_sec"] = self._audio_state["position_sec"]
+
+            self._log_event_locked("RYOSTO_AVATTU", "Musiikki jatkuu – ryöstövuoro avattu!", "clue")
+            self._commit_locked()
+
+    def reveal_clue(self) -> None:
+        """Reveal the active clue answer, pause audio, and mark the clue as played."""
+        with self._lock:
+            ac = self._active_clue
+            if ac is None:
+                raise ValueError("Ei aktiivista kappaletta paljastettavaksi.")
+
+            ac["status"] = "revealed"
+            ac["buzzers_open"] = False
+            ac["answer_deadline"] = None
+
+            if (
+                ac["half_awarded"]
+                and ac["half_awarded_team_id"]
+                and (not ac["last_judgment"] or ac["last_judgment"]["result"] != "full")
+            ):
+                if self._find_team_locked(ac["half_awarded_team_id"]) is not None:
+                    self._board_control_team_id = ac["half_awarded_team_id"]
+
+            self._mark_clue_played_locked(ac["clue_id"])
+            self._pause_audio_locked()
+            self._emit_sfx_locked("reveal")
+            self._log_event_locked(
+                "VASTAUS_PALJASTETTU",
+                f"Vastaus paljastettu: {ac['artist']} – {ac['title']}.",
+                "clue",
+            )
+            self._commit_locked()
+
+    def back_to_board(self) -> None:
+        """Clear active clue, stop audio, and return to the game board."""
+        with self._lock:
+            self._stop_audio_locked()
+            self._active_clue = None
+            self._phase = "board"
+            self._log_event_locked("TAKAISIN_LAUDALLE", "Palattiin pelilaudalle.", "info")
+            self._commit_locked()
+
+    def reset_game(self, keep_teams: bool = True) -> None:
+        """Reset game progress to lobby, optionally preserving teams with zeroed scores."""
+        with self._lock:
+            self._played_clue_ids = []
+            self._active_clue = None
+            self._stop_audio_locked()
+            self._phase = "lobby"
+            self._sfx_event = None
+
+            if keep_teams:
+                for team in self._teams:
+                    team["score"] = 0
+                self._board_control_team_id = self._teams[0]["id"] if self._teams else None
+                msg = "Peli nollattiin (tiimit säilytettiin)."
+            else:
+                self._teams = []
+                self._board_control_team_id = None
+                msg = "Peli ja tiimit nollattiin."
+
+            self._log_event_locked("PELI_NOLLATTU", msg, "info")
+            self._commit_locked()
+
+    def _reconcile_board_locked(self, event_type: str, event_msg: str) -> None:
+        """Reconcile clue index, played clues, active clue, and commit after board update."""
+        self._rebuild_clue_index()
+        self._played_clue_ids = [cid for cid in self._played_clue_ids if cid in self._clue_index]
+
+        if self._active_clue is not None:
+            cid = self._active_clue["clue_id"]
+            if cid not in self._clue_index:
+                self._active_clue = None
+                self._stop_audio_locked()
+                if self._phase == "clue":
+                    self._phase = "board"
+            else:
+                category, clue = self._clue_index[cid]
+                self._active_clue["category_id"] = category["id"]
+                self._active_clue["category_name"] = category["name"]
+                self._active_clue["value"] = clue["value"]
+                self._active_clue["artist"] = clue["artist"]
+                self._active_clue["title"] = clue["title"]
+                self._active_clue["year"] = clue["year"]
+                self._active_clue["hint"] = clue["hint"]
+                self._active_clue["is_daily_double"] = bool(clue.get("daily_double"))
+                self._active_clue["audio"] = copy.deepcopy(clue["audio"])
+                if self._audio_state["clue_id"] == cid:
+                    self._audio_state["audio"] = copy.deepcopy(clue["audio"])
+                    self._audio_state["duration_sec"] = self._resolve_clue_duration_locked(clue["audio"])
+
+        self._log_event_locked(event_type, event_msg, "info")
+        self._commit_locked()
+
+    def reload_board(self) -> None:
+        """Reload board.json from disk and reconcile played/active clue state."""
+        with self._lock:
+            self._board = load_board(self._board_path)
+            self._reconcile_board_locked("LAUTA_LADATTU", "Pelilauta ladattiin uudelleen tiedostosta.")

@@ -1,0 +1,1017 @@
+"""Comprehensive unit & integration test suite for Biisi-Jeopardy."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from typing import Any
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from app import create_app
+from board_loader import load_board
+from game_engine import GameEngine
+
+DEFAULT_BOARD_PATH = PROJECT_ROOT / "data" / "board.json"
+
+
+def _make_sample_board(
+    num_categories: int = 3,
+    clues_per_category: int = 4,
+    *,
+    unsorted: bool = False,
+    daily_doubles: set[str] | None = None,
+) -> dict[str, Any]:
+    """Build a valid board JSON dictionary for isolated temporary-file tests."""
+    dd_ids = daily_doubles or set()
+    categories = []
+    for c_idx in range(num_categories):
+        clues = []
+        indices = list(range(clues_per_category, 0, -1)) if unsorted else list(range(1, clues_per_category + 1))
+        for r_idx in indices:
+            val = r_idx * 100
+            cid = f"cat{c_idx}_{val}"
+            clues.append(
+                {
+                    "id": cid,
+                    "value": val,
+                    "artist": f"Artist {c_idx}-{val}",
+                    "title": f"Song {c_idx}-{val}",
+                    "year": 1990 + c_idx + r_idx,
+                    "hint": f"Hint for {cid}",
+                    "daily_double": cid in dd_ids,
+                    "audio": {
+                        "type": "demo",
+                        "src": "",
+                        "start_sec": 0,
+                        "end_sec": 25,
+                        "demo_pattern": c_idx * 10 + r_idx,
+                    },
+                }
+            )
+        categories.append(
+            {
+                "id": f"cat{c_idx}",
+                "name": f"Category {c_idx}",
+                "clues": clues,
+            }
+        )
+    return {
+        "title": "TESTI-JEOPARDY",
+        "subtitle": "Automaattitestaus",
+        "categories": categories,
+    }
+
+
+class BiisiJeopardyTestBase(unittest.TestCase):
+    """Base fixture creating isolated temporary board and state files per test."""
+
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self.tmpdir.name)
+        self.board_path = self.tmp_path / "board.json"
+        self.board_path.write_text(
+            DEFAULT_BOARD_PATH.read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        self.state_path = self.tmp_path / "state.json"
+
+    def tearDown(self) -> None:
+        self.tmpdir.cleanup()
+
+    def make_engine(self, board_path: Path | None = None) -> GameEngine:
+        return GameEngine(board_path or self.board_path, self.state_path)
+
+    def make_client(self, board_path: Path | None = None):
+        app = create_app(board_path=board_path or self.board_path, state_path=self.state_path)
+        app.config["TESTING"] = True
+        return app, app.test_client()
+
+
+class TestBoardLoader(BiisiJeopardyTestBase):
+    """1. Board loading, sorting, Daily Doubles, dynamic sizing, and schema validation."""
+
+    def test_default_board_5x5_with_two_daily_doubles(self) -> None:
+        board = load_board(DEFAULT_BOARD_PATH)
+        self.assertEqual(board["title"], "BIISI-JEOPARDY")
+        self.assertEqual(board["max_clue_value"], 500)
+        self.assertEqual(len(board["categories"]), 5)
+
+        dd_clues = []
+        for cat in board["categories"]:
+            self.assertEqual(len(cat["clues"]), 5)
+            values = [c["value"] for c in cat["clues"]]
+            self.assertEqual(values, [100, 200, 300, 400, 500])
+            for clue in cat["clues"]:
+                if clue["daily_double"]:
+                    dd_clues.append(clue["id"])
+
+        self.assertEqual(len(dd_clues), 2)
+        self.assertEqual(set(dd_clues), {"am_300", "car_400"})
+
+        for cat in board["categories"]:
+            for clue in cat["clues"]:
+                if clue["audio"]["type"] != "demo":
+                    self.assertIsNone(
+                        clue["audio"]["end_sec"],
+                        f"Expected full-track end_sec=None for {clue['id']}",
+                    )
+                    audio_file = PROJECT_ROOT / clue["audio"]["src"].lstrip("/")
+                    self.assertTrue(
+                        audio_file.is_file(),
+                        f"Missing audio file for {clue['id']}: {audio_file}",
+                    )
+
+        # Verify explicit end_sec=null preservation and file default end_sec=None
+        custom_audio_board = self.tmp_path / "audio_end_sec.json"
+        custom_audio_board.write_text(
+            json.dumps(
+                {
+                    "categories": [
+                        {
+                            "id": "c1",
+                            "name": "Test",
+                            "clues": [
+                                {
+                                    "id": "file_omitted",
+                                    "value": 100,
+                                    "audio": {"type": "file", "src": "a.wav"},
+                                },
+                                {
+                                    "id": "demo_null",
+                                    "value": 200,
+                                    "audio": {"type": "demo", "end_sec": None},
+                                },
+                                {
+                                    "id": "demo_omitted",
+                                    "value": 300,
+                                    "audio": {"type": "demo"},
+                                },
+                            ],
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        loaded_audio = load_board(custom_audio_board)
+        clues_by_id = {c["id"]: c for c in loaded_audio["categories"][0]["clues"]}
+        self.assertIsNone(clues_by_id["file_omitted"]["audio"]["end_sec"])
+        self.assertIsNone(clues_by_id["demo_null"]["audio"]["end_sec"])
+        self.assertEqual(clues_by_id["demo_omitted"]["audio"]["end_sec"], 30)
+
+    def test_sorting_and_dynamic_sizing_support(self) -> None:
+        custom_board_path = self.tmp_path / "custom_board.json"
+        payload = _make_sample_board(3, 6, unsorted=True, daily_doubles={"cat1_600"})
+        custom_board_path.write_text(json.dumps(payload), encoding="utf-8")
+
+        board = load_board(custom_board_path)
+        self.assertEqual(len(board["categories"]), 3)
+        self.assertEqual(board["max_clue_value"], 600)
+        for cat in board["categories"]:
+            values = [c["value"] for c in cat["clues"]]
+            self.assertEqual(values, [100, 200, 300, 400, 500, 600])
+
+        engine = self.make_engine(custom_board_path)
+        state = engine.get_state("host")
+        self.assertEqual(state["max_clue_value"], 600)
+        self.assertEqual(len(state["categories"]), 3)
+        self.assertEqual(len(state["categories"][0]["clues"]), 6)
+
+    def test_invalid_schema_rejection(self) -> None:
+        bad_cases: list[Any] = [
+            [],  # root not dict
+            {"title": "Empty", "categories": []},  # empty categories
+            {"title": "Bad cat", "categories": [{"id": "", "name": "A", "clues": []}]},
+            {
+                "categories": [
+                    {"id": "dup", "name": "A", "clues": [{"id": "c1", "value": 100}]},
+                    {"id": "dup", "name": "B", "clues": [{"id": "c2", "value": 100}]},
+                ]
+            },  # duplicate category id
+            {
+                "categories": [
+                    {
+                        "id": "cat1",
+                        "name": "A",
+                        "clues": [
+                            {"id": "same", "value": 100},
+                            {"id": "same", "value": 200},
+                        ],
+                    }
+                ]
+            },  # duplicate clue id
+            {
+                "categories": [
+                    {"id": "cat1", "name": "A", "clues": [{"id": "c1", "value": -100}]}
+                ]
+            },  # negative value
+            {
+                "categories": [
+                    {"id": "cat1", "name": "A", "clues": [{"id": "c1", "value": True}]}
+                ]
+            },  # boolean value
+            {
+                "categories": [
+                    {
+                        "id": "cat1",
+                        "name": "A",
+                        "clues": [{"id": "c1", "value": 100, "daily_double": "yes"}],
+                    }
+                ]
+            },  # non-bool daily_double
+            {
+                "categories": [
+                    {
+                        "id": "cat1",
+                        "name": "A",
+                        "clues": [{"id": "c1", "value": 100, "audio": {"start_sec": -1}}],
+                    }
+                ]
+            },  # negative audio start_sec
+        ]
+
+        for idx, bad_payload in enumerate(bad_cases):
+            bad_path = self.tmp_path / f"bad_{idx}.json"
+            bad_path.write_text(json.dumps(bad_payload), encoding="utf-8")
+            with self.subTest(case=idx):
+                with self.assertRaises(ValueError):
+                    load_board(bad_path)
+
+        malformed = self.tmp_path / "malformed.json"
+        malformed.write_text("{not valid json", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            load_board(malformed)
+
+        with self.assertRaises(ValueError):
+            load_board(self.tmp_path / "missing.json")
+
+
+class TestAntiSpoiler(BiisiJeopardyTestBase):
+    """2. Anti-spoiler guarantees for /api/state and /api/stream across public vs host views."""
+
+    SECRET_STRINGS = [
+        "505",
+        "Fluorescent Adolescent",
+        "Do I Wanna Know?",
+        "Hypnoottinen bassokitarariffi",
+        "Why'd You Only Call Me When You're High?",
+        "Body Paint",
+        "01 - Do I Wanna Know_.wav",
+        ".wav",
+    ]
+
+    def _assert_no_spoilers_in_public_board(self, state: dict[str, Any]) -> None:
+        for cat in state["categories"]:
+            for clue in cat["clues"]:
+                self.assertEqual(set(clue.keys()), {"id", "value", "played"})
+                self.assertNotIn("artist", clue)
+                self.assertNotIn("title", clue)
+                self.assertNotIn("year", clue)
+                self.assertNotIn("hint", clue)
+                self.assertNotIn("daily_double", clue)
+
+    def test_public_vs_host_state_and_sse_stream_spoilers(self) -> None:
+        _, client = self.make_client()
+
+        client.post("/api/teams", json={"name": "Kultakurkut"})
+        client.post("/api/host/phase", json={"phase": "board"})
+
+        # Board phase: default view=public must strip metadata; view=host includes it
+        pub_resp = client.get("/api/state?view=public")
+        self.assertEqual(pub_resp.status_code, 200)
+        pub_state = pub_resp.get_json()
+        self._assert_no_spoilers_in_public_board(pub_state)
+        raw_pub_text = json.dumps(pub_state, ensure_ascii=False)
+        for secret in self.SECRET_STRINGS:
+            self.assertNotIn(secret, raw_pub_text)
+
+        # Default omitted view parameter must also default to public
+        default_resp = client.get("/api/state")
+        self._assert_no_spoilers_in_public_board(default_resp.get_json())
+
+        # Host view contains full board metadata & daily_double flags
+        host_state = client.get("/api/state?view=host").get_json()
+        host_clues = {c["id"]: c for cat in host_state["categories"] for c in cat["clues"]}
+        self.assertEqual(host_clues["am_100"]["artist"], "Arctic Monkeys")
+        self.assertEqual(host_clues["am_100"]["title"], "Do I Wanna Know?")
+        self.assertTrue(host_clues["am_300"]["daily_double"])
+        self.assertFalse(host_clues["am_100"]["daily_double"])
+
+        # Select an unrevealed clue and inspect both /api/state and /api/stream
+        client.post("/api/host/select-clue", json={"clue_id": "am_100"})
+
+        pub_clue_state = client.get("/api/state?view=public").get_json()
+        pub_ac = pub_clue_state["active_clue"]
+        self.assertIsNotNone(pub_ac)
+        self.assertNotIn("artist", pub_ac)
+        self.assertNotIn("title", pub_ac)
+        self.assertNotIn("year", pub_ac)
+        self.assertNotIn("hint", pub_ac)
+        self.assertNotIn("reveal", pub_ac)
+        self.assertEqual(pub_ac["audio"]["src"], "/api/audio/am_100")
+
+        # SSE /api/stream?view=public first event must also enforce anti-spoiler
+        stream_resp = client.get("/api/stream?view=public", buffered=False)
+        self.assertEqual(stream_resp.status_code, 200)
+        try:
+            first_chunk = next(stream_resp.response).decode("utf-8")
+        finally:
+            stream_resp.close()
+        self.assertIn("event: state", first_chunk)
+        data_line = [ln for ln in first_chunk.splitlines() if ln.startswith("data: ")][0]
+        sse_state = json.loads(data_line[len("data: "):])
+        self._assert_no_spoilers_in_public_board(sse_state)
+        self.assertNotIn("artist", sse_state["active_clue"])
+        self.assertNotIn("title", sse_state["active_clue"])
+        self.assertNotIn("reveal", sse_state["active_clue"])
+        self.assertEqual(sse_state["active_clue"]["audio"]["src"], "/api/audio/am_100")
+
+        # Host view DOES contain active_clue artist/title/year/hint before reveal
+        host_clue_state = client.get("/api/state?view=host").get_json()
+        host_ac = host_clue_state["active_clue"]
+        self.assertEqual(host_ac["artist"], "Arctic Monkeys")
+        self.assertEqual(host_ac["title"], "Do I Wanna Know?")
+        self.assertEqual(host_ac["year"], 2013)
+        self.assertIn("bassokitarariffi", host_ac["hint"])
+
+        # After reveal, public view exposes reveal.artist and reveal.title
+        client.post("/api/host/reveal", json={})
+        revealed_pub = client.get("/api/state?view=public").get_json()
+        self._assert_no_spoilers_in_public_board(revealed_pub)
+        rev = revealed_pub["active_clue"]["reveal"]
+        self.assertEqual(rev["artist"], "Arctic Monkeys")
+        self.assertEqual(rev["title"], "Do I Wanna Know?")
+        self.assertEqual(rev["year"], 2013)
+        self.assertIn("bassokitarariffi", rev["hint"])
+
+
+class TestTeamsAndControl(BiisiJeopardyTestBase):
+    """3. Team registration, duplicates, reconnect, PATCH edit, board control, DELETE."""
+
+    def test_team_lifecycle_and_api(self) -> None:
+        _, client = self.make_client()
+
+        # Register Team 1
+        r1 = client.post("/api/teams", json={"name": "Kultakurkut", "color": "#ff00aa"})
+        self.assertEqual(r1.status_code, 200)
+        t1 = r1.get_json()["team"]
+        self.assertEqual(t1["name"], "Kultakurkut")
+        self.assertEqual(t1["color"], "#FF00AA")
+        self.assertEqual(r1.get_json()["state"]["board_control_team_id"], t1["id"])
+
+        # Case-insensitive duplicate rejection
+        dup = client.post("/api/teams", json={"name": "  kultakurkut "})
+        self.assertEqual(dup.status_code, 400)
+        self.assertFalse(dup.get_json()["ok"])
+
+        # Register Team 2
+        r2 = client.post("/api/teams", json={"name": "Basistit"})
+        self.assertEqual(r2.status_code, 200)
+        t2 = r2.get_json()["team"]
+        self.assertNotEqual(t1["id"], t2["id"])
+
+        # Reconnect by reconnect_id preserves id and updates optional color
+        rec = client.post(
+            "/api/teams",
+            json={"name": "IgnoredName", "color": "#112233", "reconnect_id": t1["id"]},
+        )
+        self.assertEqual(rec.status_code, 200)
+        t1_rec = rec.get_json()["team"]
+        self.assertEqual(t1_rec["id"], t1["id"])
+        self.assertEqual(t1_rec["name"], "Kultakurkut")
+        self.assertEqual(t1_rec["color"], "#112233")
+
+        # Host PATCH edit: name, color, score, score_delta
+        patch_res = client.patch(
+            f"/api/host/team/{t1['id']}",
+            json={"name": "Kultaiset", "color": "#00FFCC", "score": 300},
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.get_json()["team"]["name"], "Kultaiset")
+        self.assertEqual(patch_res.get_json()["team"]["score"], 300)
+
+        delta_res = client.patch(
+            f"/api/host/team/{t1['id']}",
+            json={"score_delta": -100},
+        )
+        self.assertEqual(delta_res.status_code, 200)
+        self.assertEqual(delta_res.get_json()["team"]["score"], 200)
+
+        # Duplicate name rejected on PATCH too
+        bad_patch = client.patch(
+            f"/api/host/team/{t2['id']}",
+            json={"name": "KULTAISET"},
+        )
+        self.assertEqual(bad_patch.status_code, 400)
+
+        # Board control transfer
+        ctrl_res = client.post("/api/host/board-control", json={"team_id": t2["id"]})
+        self.assertEqual(ctrl_res.status_code, 200)
+        self.assertEqual(ctrl_res.get_json()["state"]["board_control_team_id"], t2["id"])
+
+        # Delete controlling team transfers board control cleanly to remaining team
+        del_res = client.delete(f"/api/host/team/{t2['id']}")
+        self.assertEqual(del_res.status_code, 200)
+        state_after_del = del_res.get_json()["state"]
+        self.assertEqual(len(state_after_del["teams"]), 1)
+        self.assertEqual(state_after_del["board_control_team_id"], t1["id"])
+
+    def test_http_buzz_tv_ready_cancel_clear_and_finished_ties(self) -> None:
+        _, client = self.make_client()
+
+        for route in ("/", "/tv", "/host", "/play"):
+            resp = client.get(route)
+            self.assertEqual(resp.status_code, 200)
+
+        ready_res = client.post("/api/tv/ready", json={"ready": True})
+        self.assertEqual(ready_res.status_code, 200)
+        self.assertTrue(ready_res.get_json()["tv_audio_ready"])
+
+        t1 = client.post("/api/teams", json={"name": "One"}).get_json()["team"]
+        t2 = client.post("/api/teams", json={"name": "Two"}).get_json()["team"]
+        client.post("/api/host/phase", json={"phase": "board"})
+        client.post("/api/host/select-clue", json={"clue_id": "am_100"})
+        client.post("/api/host/buzzers", json={"open": True})
+
+        # Missing team_id -> 400
+        self.assertEqual(client.post("/api/buzz", json={}).status_code, 400)
+        # First buzz -> 200; second simultaneous/late buzz -> 409
+        self.assertEqual(client.post("/api/buzz", json={"team_id": t1["id"]}).status_code, 200)
+        late = client.post("/api/buzz", json={"team_id": t2["id"]})
+        self.assertEqual(late.status_code, 409)
+        self.assertEqual(late.get_json()["reason"], "already_buzzed")
+
+        # Clear buzz without penalty and cancel clue without marking played
+        self.assertEqual(client.post("/api/host/clear-buzz", json={}).status_code, 200)
+        self.assertEqual(client.post("/api/host/cancel-clue", json={}).status_code, 200)
+        st = client.get("/api/state?view=host").get_json()
+        self.assertEqual(st["phase"], "board")
+        self.assertEqual(st["played_clue_ids"], [])
+
+        # Tie score ranking on finished phase
+        client.patch(f"/api/host/team/{t1['id']}", json={"score": 300})
+        client.patch(f"/api/host/team/{t2['id']}", json={"score": 300})
+        fin = client.post("/api/host/phase", json={"phase": "finished"}).get_json()["state"]
+        self.assertEqual([t["rank"] for t in fin["teams"]], [1, 1])
+
+
+class TestBuzzerConcurrencyAndScoring(BiisiJeopardyTestBase):
+    """4-7. Buzzer race condition, full/wrong/half scoring, steals, and lockouts."""
+
+    def test_concurrent_buzzer_race_8_threads(self) -> None:
+        engine = self.make_engine()
+        teams = [engine.register_team(f"Team {i}") for i in range(8)]
+        engine.set_phase("board")
+        engine.select_clue("am_100")
+        engine.control_audio("play")
+
+        barrier = threading.Barrier(8)
+        results: list[dict[str, Any]] = []
+        results_lock = threading.Lock()
+
+        def worker(tid: str) -> None:
+            barrier.wait()
+            res = engine.buzz(tid)
+            with results_lock:
+                results.append(res)
+
+        threads = [threading.Thread(target=worker, args=(t["id"],)) for t in teams]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join(timeout=5)
+
+        self.assertEqual(len(results), 8)
+        accepted = [r for r in results if r.get("accepted") is True]
+        rejected = [r for r in results if r.get("accepted") is False]
+
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(len(rejected), 7)
+
+        winner_name = accepted[0]["team"]["name"]
+        for rej in rejected:
+            self.assertEqual(rej["reason"], "already_buzzed")
+            self.assertGreaterEqual(rej["delta_ms"], 1)
+            self.assertEqual(rej["winner_team_name"], winner_name)
+
+        state = engine.get_state("host")
+        self.assertEqual(state["audio_state"]["status"], "paused")
+        self.assertEqual(state["active_clue"]["status"], "buzzed")
+        self.assertFalse(state["active_clue"]["buzzers_open"])
+        self.assertEqual(state["active_clue"]["buzzed_team_id"], accepted[0]["team"]["id"])
+
+    def test_full_scoring_control_transfer_reveal_and_played_marking(self) -> None:
+        engine = self.make_engine()
+        t1 = engine.register_team("Alpha")
+        t2 = engine.register_team("Beta")
+        self.assertEqual(engine.get_state()["board_control_team_id"], t1["id"])
+
+        engine.set_phase("board")
+        engine.select_clue("fwn_300")
+        engine.control_audio("play")
+
+        buzz_res = engine.buzz(t2["id"])
+        self.assertTrue(buzz_res["accepted"])
+
+        engine.judge("full")
+        pub_state = engine.get_state("public")
+
+        t2_view = next(t for t in pub_state["teams"] if t["id"] == t2["id"])
+        self.assertEqual(t2_view["score"], 300)
+        self.assertEqual(pub_state["board_control_team_id"], t2["id"])
+        self.assertEqual(pub_state["active_clue"]["status"], "revealed")
+        self.assertEqual(pub_state["active_clue"]["reveal"]["artist"], "Arctic Monkeys")
+        self.assertEqual(pub_state["active_clue"]["reveal"]["title"], "Brianstorm")
+        self.assertIn("fwn_300", pub_state["played_clue_ids"])
+        self.assertEqual(pub_state["audio_state"]["status"], "paused")
+
+        # Cannot re-select an already played clue
+        engine.back_to_board()
+        with self.assertRaises(ValueError):
+            engine.select_clue("fwn_300")
+
+    def test_wrong_answer_penalty_toggle_lockout_and_steal(self) -> None:
+        engine = self.make_engine()
+        t1 = engine.register_team("Alpha")
+        t2 = engine.register_team("Beta")
+        engine.set_phase("board")
+
+        # Case A: negative_penalty=True (default)
+        engine.select_clue("am_200")
+        engine.control_audio("play")
+        self.assertTrue(engine.buzz(t1["id"])["accepted"])
+
+        engine.judge("wrong")
+        st = engine.get_state("host")
+        t1_score = next(t["score"] for t in st["teams"] if t["id"] == t1["id"])
+        self.assertEqual(t1_score, -200)
+        self.assertIn(t1["id"], st["active_clue"]["locked_out_team_ids"])
+        self.assertEqual(st["active_clue"]["status"], "awaiting_resume")
+
+        # Locked-out Team 1 cannot buzz before or after resume_steal
+        self.assertEqual(engine.buzz(t1["id"])["reason"], "locked_out")
+        engine.resume_steal()
+        self.assertEqual(engine.buzz(t1["id"])["reason"], "locked_out")
+
+        # Team 2 steals and wins full points
+        self.assertTrue(engine.buzz(t2["id"])["accepted"])
+        engine.judge("full")
+        st = engine.get_state("host")
+        t2_score = next(t["score"] for t in st["teams"] if t["id"] == t2["id"])
+        self.assertEqual(t2_score, 200)
+        self.assertEqual(st["board_control_team_id"], t2["id"])
+        engine.back_to_board()
+
+        # Case B: negative_penalty=False -> 0 penalty on wrong answer
+        engine.update_settings(negative_penalty=False)
+        engine.select_clue("am_100")
+        engine.control_audio("play")
+        self.assertTrue(engine.buzz(t1["id"])["accepted"])
+        engine.judge("wrong")
+        st_no_pen = engine.get_state("host")
+        t1_score_after = next(t["score"] for t in st_no_pen["teams"] if t["id"] == t1["id"])
+        self.assertEqual(t1_score_after, -200)  # unchanged
+        self.assertEqual(st_no_pen["active_clue"]["last_judgment"]["points_delta"], 0)
+        self.assertIn(t1["id"], st_no_pen["active_clue"]["locked_out_team_ids"])
+
+    def test_half_scoring_steal_sum_and_immediate_reveal(self) -> None:
+        engine = self.make_engine()
+        t1 = engine.register_team("Alpha")
+        t2 = engine.register_team("Beta")
+        engine.set_phase("board")
+
+        # Part A: Half (+50%) -> resume_steal -> Team 2 gets full (remaining 50%)
+        engine.select_clue("fwn_500")
+        engine.control_audio("play")
+        self.assertTrue(engine.buzz(t1["id"])["accepted"])
+        engine.judge("half")
+
+        mid = engine.get_state("host")
+        self.assertEqual(next(t["score"] for t in mid["teams"] if t["id"] == t1["id"]), 250)
+        self.assertTrue(mid["active_clue"]["half_awarded"])
+        self.assertEqual(mid["active_clue"]["remaining_points"], 250)
+        self.assertIn(t1["id"], mid["active_clue"]["locked_out_team_ids"])
+        self.assertEqual(mid["active_clue"]["status"], "awaiting_resume")
+
+        engine.resume_steal()
+        self.assertEqual(engine.buzz(t1["id"])["reason"], "locked_out")
+        self.assertTrue(engine.buzz(t2["id"])["accepted"])
+
+        # Cannot award half twice on the same clue
+        with self.assertRaises(ValueError):
+            engine.judge("half")
+
+        engine.judge("full")
+        done = engine.get_state("host")
+        t1_s = next(t["score"] for t in done["teams"] if t["id"] == t1["id"])
+        t2_s = next(t["score"] for t in done["teams"] if t["id"] == t2["id"])
+        self.assertEqual(t1_s, 250)
+        self.assertEqual(t2_s, 250)
+        self.assertEqual(t1_s + t2_s, 500)
+        self.assertEqual(done["board_control_team_id"], t2["id"])
+        engine.back_to_board()
+
+        # Part B: Host clicks reveal immediately after half
+        engine.select_clue("fwn_400")
+        engine.control_audio("play")
+        self.assertTrue(engine.buzz(t1["id"])["accepted"])
+        engine.judge("half")
+        # Team 2 still had board control before reveal; reveal transfers control to half-winner (Team 1)
+        engine.reveal_clue()
+
+        rev_pub = engine.get_state("public")
+        self.assertEqual(rev_pub["active_clue"]["status"], "revealed")
+        self.assertIn("fwn_400", rev_pub["played_clue_ids"])
+        self.assertEqual(rev_pub["board_control_team_id"], t1["id"])
+        self.assertEqual(rev_pub["active_clue"]["reveal"]["artist"], "Arctic Monkeys")
+        self.assertEqual(rev_pub["active_clue"]["reveal"]["title"], "Teddy Picker")
+        self.assertEqual(next(t["score"] for t in rev_pub["teams"] if t["id"] == t1["id"]), 450)
+
+
+class TestDailyDoublePersistenceAndReset(BiisiJeopardyTestBase):
+    """8-10. Daily Double, Persistence across restarts, Reset, and Reload Board."""
+
+    def test_daily_double_bounds_blocking_timer_and_judgments(self) -> None:
+        engine = self.make_engine()
+        t1 = engine.register_team("Alpha")
+        t2 = engine.register_team("Beta")
+
+        # Give Team 1 a negative score to verify DD still allows up to max_clue_value (500)
+        engine.update_team(t1["id"], score=-300)
+        engine.set_phase("board")
+        engine.select_clue("am_300")  # Daily Double
+
+        st = engine.get_state("host")
+        ac = st["active_clue"]
+        self.assertTrue(ac["is_daily_double"])
+        self.assertEqual(ac["status"], "daily_double_wager")
+        self.assertEqual(ac["daily_double_team_id"], t1["id"])
+        self.assertEqual(ac["wager_min"], 100)
+        self.assertEqual(ac["wager_max"], 500)
+        self.assertEqual(st["sfx_event"]["type"], "daily_double")
+
+        # Non-DD and DD teams cannot buzz, and buzzers cannot be opened manually
+        self.assertEqual(engine.buzz(t2["id"])["reason"], "daily_double")
+        self.assertEqual(engine.buzz(t1["id"])["reason"], "daily_double")
+        with self.assertRaises(ValueError):
+            engine.set_buzzers_open(True)
+
+        # Wager bounds validation
+        for bad_wager in (99, 501, 0, -100, True, "abc"):
+            with self.assertRaises(ValueError):
+                engine.set_daily_double_wager(bad_wager)  # type: ignore[arg-type]
+
+        # Valid wager + timer + full judgment
+        engine.set_daily_double_wager(450)
+        engine.start_daily_double_timer()
+        st_timer = engine.get_state("host")
+        self.assertIsNotNone(st_timer["active_clue"]["answer_deadline"])
+        self.assertGreater(st_timer["active_clue"]["answer_deadline"], time.time())
+
+        engine.judge("full")
+        after_full = engine.get_state("host")
+        self.assertEqual(next(t["score"] for t in after_full["teams"] if t["id"] == t1["id"]), 150)  # -300 + 450
+        self.assertEqual(after_full["active_clue"]["status"], "revealed")
+        self.assertIn("am_300", after_full["played_clue_ids"])
+        engine.back_to_board()
+
+        # Second DD clue: Team 1 has score 900 (> max_clue_value 500), test half and wrong on DD
+        engine.update_team(t1["id"], score=900)
+        engine.select_clue("car_400")  # Daily Double
+        st2 = engine.get_state("host")
+        self.assertEqual(st2["active_clue"]["wager_max"], 900)
+        with self.assertRaises(ValueError):
+            engine.set_daily_double_wager(901)
+        engine.set_daily_double_wager(800, team_id=t1["id"])
+        engine.judge("half")
+        after_half = engine.get_state("host")
+        self.assertEqual(next(t["score"] for t in after_half["teams"] if t["id"] == t1["id"]), 1300)  # 900 + 400
+        self.assertEqual(after_half["active_clue"]["status"], "revealed")
+        engine.back_to_board()
+
+        # Verify DD wrong judgment on a custom board DD clue
+        dd_board = self.tmp_path / "dd_board.json"
+        dd_board.write_text(json.dumps(_make_sample_board(2, 3, daily_doubles={"cat0_200"})), encoding="utf-8")
+        dd_state = self.tmp_path / "dd_state.json"
+        eng2 = GameEngine(dd_board, dd_state)
+        ta = eng2.register_team("Solo")
+        eng2.update_team(ta["id"], score=400)
+        eng2.set_phase("board")
+        eng2.select_clue("cat0_200")
+        eng2.set_daily_double_wager(250)
+        eng2.judge("wrong")
+        s_wrong = eng2.get_state("host")
+        self.assertEqual(s_wrong["teams"][0]["score"], 150)
+        self.assertEqual(s_wrong["active_clue"]["status"], "revealed")
+        self.assertIn("cat0_200", s_wrong["played_clue_ids"])
+
+    def test_persistence_across_engine_restart(self) -> None:
+        eng1 = self.make_engine()
+        t1 = eng1.register_team("Kultakurkut", color="#FFCC00")
+        t2 = eng1.register_team("Hopeat", color="#38BDF8")
+        eng1.set_tv_audio_ready(True)
+        eng1.update_settings(negative_penalty=False, answer_timer_sec=17)
+        eng1.set_phase("board")
+        eng1.select_clue("am_200")
+        eng1.control_audio("volume", volume=0.45)
+        eng1.control_audio("play")
+        eng1.buzz(t2["id"])
+        eng1.judge("full")
+        eng1.back_to_board()
+        eng1.update_team(t1["id"], score=150)
+
+        # Fresh engine instance reading only from state_path
+        eng2 = GameEngine(self.board_path, self.state_path)
+        st = eng2.get_state("host")
+
+        self.assertEqual(st["phase"], "board")
+        self.assertTrue(st["tv_audio_ready"])
+        self.assertEqual(st["settings"], {"negative_penalty": False, "answer_timer_sec": 17})
+        self.assertEqual(st["played_clue_ids"], ["am_200"])
+        self.assertEqual(st["board_control_team_id"], t2["id"])
+        self.assertAlmostEqual(st["audio_state"]["volume"], 0.45, places=2)
+        scores = {t["id"]: t["score"] for t in st["teams"]}
+        self.assertEqual(scores, {t1["id"]: 150, t2["id"]: 200})
+
+    def test_reset_game_keep_and_clear_teams_and_reload_board(self) -> None:
+        engine = self.make_engine()
+        t1 = engine.register_team("Alpha")
+        t2 = engine.register_team("Beta")
+        engine.set_phase("board")
+        engine.select_clue("am_100")
+        engine.control_audio("play")
+        engine.buzz(t2["id"])
+        engine.judge("full")
+        engine.back_to_board()
+
+        # Reset keeping teams: scores zeroed, played clues cleared, phase -> lobby
+        engine.reset_game(keep_teams=True)
+        st_keep = engine.get_state("host")
+        self.assertEqual(st_keep["phase"], "lobby")
+        self.assertEqual(st_keep["played_clue_ids"], [])
+        self.assertIsNone(st_keep["active_clue"])
+        self.assertEqual(st_keep["audio_state"]["status"], "stopped")
+        self.assertEqual(len(st_keep["teams"]), 2)
+        self.assertTrue(all(t["score"] == 0 for t in st_keep["teams"]))
+        self.assertEqual(st_keep["board_control_team_id"], t1["id"])
+
+        # Play a clue, then reset clearing teams
+        engine.set_phase("board")
+        engine.select_clue("am_200")
+        engine.control_audio("play")
+        engine.buzz(t1["id"])
+        engine.judge("full")
+        engine.reset_game(keep_teams=False)
+        st_clear = engine.get_state("host")
+        self.assertEqual(st_clear["phase"], "lobby")
+        self.assertEqual(st_clear["teams"], [])
+        self.assertIsNone(st_clear["board_control_team_id"])
+        self.assertEqual(st_clear["played_clue_ids"], [])
+
+        # reload_board(): updates clue metadata and removes stale active/played clue IDs
+        engine.register_team("Gamma")
+        engine.set_phase("board")
+        engine.select_clue("am_100")
+        engine.reveal_clue()
+        engine.back_to_board()
+        engine.select_clue("am_200")
+
+        updated_board = _make_sample_board(2, 2)
+        updated_board["title"] = "UUSI LAUTA"
+        updated_board["categories"][0]["clues"][0]["id"] = "am_100"
+        updated_board["categories"][0]["clues"][0]["artist"] = "Updated Artist"
+        # am_200 is intentionally omitted to verify safe active clue cleanup
+        self.board_path.write_text(json.dumps(updated_board), encoding="utf-8")
+
+        engine.reload_board()
+        st_reloaded = engine.get_state("host")
+        self.assertEqual(st_reloaded["board_title"], "UUSI LAUTA")
+        self.assertEqual(st_reloaded["played_clue_ids"], ["am_100"])
+        self.assertEqual(st_reloaded["phase"], "board")
+        self.assertIsNone(st_reloaded["active_clue"])
+        self.assertEqual(st_reloaded["categories"][0]["clues"][0]["artist"], "Updated Artist")
+
+
+class TestAudioStreaming(BiisiJeopardyTestBase):
+    """11. Spoiler-free local WAV audio streaming, Range requests, path traversal, and action tracking."""
+
+    def test_audio_streaming_gate_range_traversal_and_actions(self) -> None:
+        _, client = self.make_client()
+        client.post("/api/teams", json={"name": "Monkeys"})
+        client.post("/api/host/phase", json={"phase": "board"})
+
+        # Before clue is active or played -> 403 anti-spoiler
+        blocked = client.get("/api/audio/am_100")
+        self.assertEqual(blocked.status_code, 403)
+        blocked.close()
+
+        # Host preview parameter bypasses active gate safely
+        preview_resp = client.get("/api/audio/am_100?preview=host", headers={"Range": "bytes=0-15"})
+        self.assertEqual(preview_resp.status_code, 206)
+        preview_data = preview_resp.get_data()
+        preview_resp.close()
+        self.assertTrue(preview_data.startswith(b"RIFF"))
+
+        # Select clue and play -> public view masks local .wav filename to /api/audio/am_100
+        client.post("/api/host/select-clue", json={"clue_id": "am_100"})
+        play_resp = client.post("/api/host/audio", json={"action": "play"})
+        self.assertEqual(play_resp.status_code, 200)
+        self.assertEqual(play_resp.get_json()["state"]["audio_state"]["action"], "play")
+
+        pub_state = client.get("/api/state?view=public").get_json()
+        self.assertEqual(pub_state["active_clue"]["audio"]["src"], "/api/audio/am_100")
+        self.assertEqual(pub_state["audio_state"]["audio"]["src"], "/api/audio/am_100")
+        self.assertNotIn(".wav", json.dumps(pub_state))
+
+        # HTTP Range request on active clue returns 206 Partial Content + valid WAV header
+        wav_resp = client.get("/api/audio/am_100", headers={"Range": "bytes=0-43"})
+        self.assertEqual(wav_resp.status_code, 206)
+        self.assertEqual(wav_resp.headers.get("Accept-Ranges"), "bytes")
+        self.assertTrue(
+            wav_resp.mimetype.startswith("audio/"),
+            f"Unexpected mimetype: {wav_resp.mimetype}",
+        )
+        wav_header = wav_resp.get_data()
+        wav_resp.close()
+        self.assertEqual(len(wav_header), 44)
+        self.assertEqual(wav_header[:4], b"RIFF")
+        self.assertEqual(wav_header[8:12], b"WAVE")
+
+        # Pause -> restart action tracking (ensures restart from paused reports action='restart')
+        pause_resp = client.post("/api/host/audio", json={"action": "pause"})
+        self.assertEqual(pause_resp.get_json()["state"]["audio_state"]["action"], "pause")
+        restart_resp = client.post("/api/host/audio", json={"action": "restart"})
+        restart_audio = restart_resp.get_json()["state"]["audio_state"]
+        self.assertEqual(restart_audio["action"], "restart")
+        self.assertEqual(restart_audio["status"], "playing")
+        self.assertIsNotNone(restart_audio["duration_sec"])
+        self.assertGreater(restart_audio["duration_sec"], 200)
+
+        # Quick skip (+15s, -10s) and direct seek track logical position_sec cleanly
+        client.post("/api/host/audio", json={"action": "pause"})
+        seek_resp = client.post("/api/host/audio", json={"action": "seek", "seek_sec": 30})
+        self.assertEqual(seek_resp.status_code, 200)
+        seek_audio = seek_resp.get_json()["state"]["audio_state"]
+        self.assertEqual(seek_audio["action"], "seek")
+        self.assertAlmostEqual(seek_audio["position_sec"], 30.0, places=2)
+
+        fwd_resp = client.post("/api/host/audio", json={"action": "skip", "delta_sec": 15})
+        self.assertEqual(fwd_resp.status_code, 200)
+        fwd_audio = fwd_resp.get_json()["state"]["audio_state"]
+        self.assertEqual(fwd_audio["action"], "seek")
+        self.assertAlmostEqual(fwd_audio["position_sec"], 45.0, places=2)
+
+        back_resp = client.post("/api/host/audio", json={"action": "skip", "delta_sec": -10})
+        self.assertEqual(back_resp.status_code, 200)
+        self.assertAlmostEqual(back_resp.get_json()["state"]["audio_state"]["position_sec"], 35.0, places=2)
+
+        # Host preview endpoint serves WAV bytes and rejects traversal
+        host_preview = client.get(
+            "/api/host/preview-audio?src=music/Arctic%20Monkeys%20-%20AM/01%20-%20Do%20I%20Wanna%20Know_.wav",
+            headers={"Range": "bytes=0-15"},
+        )
+        self.assertEqual(host_preview.status_code, 206)
+        preview_bytes = host_preview.get_data()
+        host_preview.close()
+        self.assertTrue(preview_bytes.startswith(b"RIFF"))
+
+        bad_preview = client.get("/api/host/preview-audio?src=../app.py")
+        self.assertEqual(bad_preview.status_code, 404)
+        bad_preview.close()
+
+        # Path traversal attempt is rejected with 404
+        traversal_board = _make_sample_board(1, 1)
+        traversal_board["categories"][0]["clues"][0]["audio"] = {
+            "type": "file",
+            "src": "../haluatko-insinooriksi/app.py",
+            "start_sec": 0,
+            "end_sec": 30,
+        }
+        trav_path = self.tmp_path / "trav_board.json"
+        trav_path.write_text(json.dumps(traversal_board), encoding="utf-8")
+        _, trav_client = self.make_client(board_path=trav_path)
+        trav_client.post("/api/host/phase", json={"phase": "board"})
+        trav_client.post("/api/host/select-clue", json={"clue_id": "cat0_100"})
+        trav_resp = trav_client.get("/api/audio/cat0_100")
+        self.assertEqual(trav_resp.status_code, 404)
+        trav_resp.close()
+
+
+class TestBoardEditorAndAudioScanner(BiisiJeopardyTestBase):
+    """12. In-browser board editor API, local audio folder scanner, and metadata parsing."""
+
+    def test_audio_scanner_and_board_config_persistence(self) -> None:
+        _, client = self.make_client()
+
+        scan_resp = client.get("/api/host/audio-files")
+        self.assertEqual(scan_resp.status_code, 200)
+        scan_data = scan_resp.get_json()
+        self.assertTrue(scan_data["ok"])
+        files = scan_data["files"]
+        self.assertGreaterEqual(len(files), 25)
+
+        do_i = next(
+            (f for f in files if f["filename"] == "01 - Do I Wanna Know_.wav"),
+            None,
+        )
+        self.assertIsNotNone(do_i)
+        self.assertEqual(do_i["guessed_artist"], "Arctic Monkeys")
+        self.assertEqual(do_i["guessed_title"], "Do I Wanna Know?")
+        self.assertGreater(do_i["duration_sec"], 200)
+
+        cfg_resp = client.get("/api/host/board-config")
+        self.assertEqual(cfg_resp.status_code, 200)
+        cfg_data = cfg_resp.get_json()
+        self.assertTrue(cfg_data["ok"])
+        self.assertEqual(len(cfg_data["board"]["categories"]), 5)
+
+        updated_board = _make_sample_board(2, 2, daily_doubles={"cat0_100"})
+        updated_board["title"] = "OMA MUSAVISA"
+        updated_board["categories"][0]["clues"][0]["artist"] = "Arctic Monkeys"
+        updated_board["categories"][0]["clues"][0]["title"] = "Do I Wanna Know?"
+        updated_board["categories"][0]["clues"][0]["audio"] = {
+            "type": "file",
+            "src": do_i["path"],
+            "start_sec": 15,
+            "end_sec": None,
+        }
+
+        save_resp = client.post("/api/host/board-config", json={"board": updated_board})
+        self.assertEqual(save_resp.status_code, 200)
+        save_data = save_resp.get_json()
+        self.assertTrue(save_data["ok"])
+        self.assertEqual(save_data["state"]["board_title"], "OMA MUSAVISA")
+        self.assertEqual(len(save_data["state"]["categories"]), 2)
+
+        # Persisted on disk and survives reload
+        reloaded = load_board(self.board_path)
+        self.assertEqual(reloaded["title"], "OMA MUSAVISA")
+        self.assertEqual(reloaded["categories"][0]["clues"][0]["audio"]["start_sec"], 15)
+
+        # Reject invalid board edits without corrupting board.json
+        bad_resp = client.post("/api/host/board-config", json={"board": {"title": "Bad", "categories": []}})
+        self.assertEqual(bad_resp.status_code, 400)
+        self.assertFalse(bad_resp.get_json()["ok"])
+
+
+class TestUiChecklistAndSecurity(BiisiJeopardyTestBase):
+    """12. Pre-launch security headers, semantic HTML, script hygiene, and JS/DOM ID integrity."""
+
+    def test_security_headers_semantic_html_and_dom_ids(self) -> None:
+        _, client = self.make_client()
+
+        page_specs = [
+            ("/", "launcher.js", set(), True),
+            ("/tv", "tv.js", set(), True),
+            ("/host", "host.js", {"goToPodiumBtn"}, False),
+            ("/play", "play.js", set(), False),
+        ]
+
+        for route, js_filename, dynamic_ids, expects_qr in page_specs:
+            with self.subTest(route=route):
+                resp = client.get(route)
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+                self.assertEqual(resp.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
+                self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
+
+                csp = resp.headers.get("Content-Security-Policy", "")
+                self.assertIn("script-src 'self'", csp)
+                self.assertNotIn("'unsafe-inline'", csp.split("script-src")[1].split(";")[0])
+
+                html = resp.get_data(as_text=True)
+                self.assertEqual(len(re.findall(r"<h1\b", html)), 1, f"{route} must have single <h1>")
+                self.assertEqual(len(re.findall(r"<main\b", html)), 1, f"{route} must have single <main>")
+                self.assertNotIn("user-scalable=no", html)
+                if expects_qr:
+                    self.assertIn("/static/js/qrcode.js", html)
+
+                # Zero inline <script> bodies & zero external CDN <link>/<script>
+                for attrs, body in re.findall(r"<script\b([^>]*)>(.*?)</script>", html, flags=re.DOTALL):
+                    self.assertIn("src=", attrs, f"{route} contains inline <script>")
+                    self.assertIn("defer", attrs, f"{route} script missing defer: {attrs}")
+                    self.assertEqual(body.strip(), "")
+                    self.assertNotIn("http://", attrs)
+                    self.assertNotIn("https://", attrs)
+
+                for href in re.findall(r"<link\b[^>]*href=[\"']([^\"']+)[\"']", html):
+                    self.assertFalse(href.startswith(("http://", "https://")), f"External link in {route}: {href}")
+
+                html_ids = set(re.findall(r'\bid=["\']([^"\']+)["\']', html))
+                js_src = (PROJECT_ROOT / "static" / "js" / js_filename).read_text(encoding="utf-8")
+                js_ids = set(re.findall(r"(?:document\.getElementById|\$)\(['\"]([^'\"]+)['\"]\)", js_src))
+                missing = js_ids - html_ids - dynamic_ids
+                self.assertEqual(missing, set(), f"Missing DOM IDs for {js_filename} in {route}: {missing}")
+
+
+if __name__ == "__main__":
+    unittest.main()

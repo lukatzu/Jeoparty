@@ -1,0 +1,1730 @@
+/**
+ * Biisi-Jeopardy — Juontajan ohjauspaneeli (/host)
+ */
+(function () {
+    'use strict';
+
+    const TEAM_COLORS = [
+        '#E8C568', '#68B5E8', '#E57A84', '#5CC29F',
+        '#AD8CE8', '#E89B68', '#64C4BC', '#E38AB8'
+    ];
+
+    const STATUS_LABELS = {
+        daily_double_wager: 'Tuplapotti: Panos',
+        ready: 'Valmis',
+        playing: 'Kappale soi',
+        buzzed: 'Tiimi vastaa',
+        awaiting_resume: 'Odotetaan ryöstöä',
+        revealed: 'Vastaus paljastettu'
+    };
+
+    const RESULT_LABELS = {
+        full: 'Oikein',
+        half: 'Puolikas (+50%)',
+        wrong: 'Väärin'
+    };
+
+    let currentState = null;
+    let clockOffsetMs = 0;
+    let selectedNewColor = TEAM_COLORS[0];
+    let selectedEditColor = TEAM_COLORS[0];
+    let lastWagerClueId = null;
+    let lastEventsSignature = '';
+    let isDraggingVolume = false;
+    let isDraggingSeek = false;
+    let volumeThrottleTimer = null;
+    let toastTimer = null;
+    let timerInterval = null;
+    let pendingConfirmAction = null;
+
+    let editorDraftBoard = null;
+    let editorAudioFiles = [];
+    let editorSelectedCatIdx = 0;
+    let editorSelectedClueIdx = 0;
+    let editorPrevSrc = '';
+
+    // Cached DOM references
+    const els = {
+        connStatusPill: document.getElementById('connStatusPill'),
+        connStatusText: document.getElementById('connStatusText'),
+        tvAudioPill: document.getElementById('tvAudioPill'),
+        tvAudioText: document.getElementById('tvAudioText'),
+        phaseBtns: Array.from(document.querySelectorAll('.phase-btn')),
+        openBoardEditorBtn: document.getElementById('openBoardEditorBtn'),
+        reloadBoardBtn: document.getElementById('reloadBoardBtn'),
+        openResetModalBtn: document.getElementById('openResetModalBtn'),
+        hostToast: document.getElementById('hostToast'),
+
+        phaseLobby: document.getElementById('phaseLobby'),
+        phaseBoard: document.getElementById('phaseBoard'),
+        phaseClue: document.getElementById('phaseClue'),
+        phaseFinished: document.getElementById('phaseFinished'),
+
+        lobbyBoardTitle: document.getElementById('lobbyBoardTitle'),
+        lobbyBoardSubtitle: document.getElementById('lobbyBoardSubtitle'),
+        lobbyTeamCount: document.getElementById('lobbyTeamCount'),
+        lobbyAudioReady: document.getElementById('lobbyAudioReady'),
+        lobbyClueCount: document.getElementById('lobbyClueCount'),
+        lobbyTeamsGrid: document.getElementById('lobbyTeamsGrid'),
+        startGameBtn: document.getElementById('startGameBtn'),
+
+        boardStatusBanner: document.getElementById('boardStatusBanner'),
+        mirrorBoard: document.getElementById('mirrorBoard'),
+
+        clueCategoryBadge: document.getElementById('clueCategoryBadge'),
+        clueValueBadge: document.getElementById('clueValueBadge'),
+        clueDdBadge: document.getElementById('clueDdBadge'),
+        clueHalfBadge: document.getElementById('clueHalfBadge'),
+        clueStatusBadge: document.getElementById('clueStatusBadge'),
+        clueSpoilerTitle: document.getElementById('clueSpoilerTitle'),
+        clueSpoilerYear: document.getElementById('clueSpoilerYear'),
+        clueSpoilerHint: document.getElementById('clueSpoilerHint'),
+
+        ddWagerPanel: document.getElementById('ddWagerPanel'),
+        ddWagerRangeText: document.getElementById('ddWagerRangeText'),
+        ddTeamSelect: document.getElementById('ddTeamSelect'),
+        ddWagerInput: document.getElementById('ddWagerInput'),
+        ddPresetMinBtn: document.getElementById('ddPresetMinBtn'),
+        ddPresetHalfBtn: document.getElementById('ddPresetHalfBtn'),
+        ddPresetMaxBtn: document.getElementById('ddPresetMaxBtn'),
+        lockWagerBtn: document.getElementById('lockWagerBtn'),
+
+        audioStateBadge: document.getElementById('audioStateBadge'),
+        audioStateText: document.getElementById('audioStateText'),
+        audioPlayBtn: document.getElementById('audioPlayBtn'),
+        audioPauseBtn: document.getElementById('audioPauseBtn'),
+        audioRestartBtn: document.getElementById('audioRestartBtn'),
+        audioStopBtn: document.getElementById('audioStopBtn'),
+        audioTimeCurrent: document.getElementById('audioTimeCurrent'),
+        audioTimeDuration: document.getElementById('audioTimeDuration'),
+        audioSeekSlider: document.getElementById('audioSeekSlider'),
+        audioSkipBackBtn: document.getElementById('audioSkipBackBtn'),
+        audioSkipFwdBtn: document.getElementById('audioSkipFwdBtn'),
+        audioSkipFwd30Btn: document.getElementById('audioSkipFwd30Btn'),
+        audioVolumeSlider: document.getElementById('audioVolumeSlider'),
+        audioVolumePct: document.getElementById('audioVolumePct'),
+        ddTimerActionWrap: document.getElementById('ddTimerActionWrap'),
+        ddStartTimerBtn: document.getElementById('ddStartTimerBtn'),
+
+        buzzersStateBadge: document.getElementById('buzzersStateBadge'),
+        toggleBuzzersBtn: document.getElementById('toggleBuzzersBtn'),
+        clearBuzzBtn: document.getElementById('clearBuzzBtn'),
+        buzzerEligibilityNote: document.getElementById('buzzerEligibilityNote'),
+
+        judgingPanel: document.getElementById('judgingPanel'),
+        answeringTeamDot: document.getElementById('answeringTeamDot'),
+        answeringTeamName: document.getElementById('answeringTeamName'),
+        hostTimerValue: document.getElementById('hostTimerValue'),
+        hostTimerBar: document.getElementById('hostTimerBar'),
+        judgeFullBtn: document.getElementById('judgeFullBtn'),
+        judgeFullDelta: document.getElementById('judgeFullDelta'),
+        judgeHalfBtn: document.getElementById('judgeHalfBtn'),
+        judgeHalfDelta: document.getElementById('judgeHalfDelta'),
+        judgeWrongBtn: document.getElementById('judgeWrongBtn'),
+        judgeWrongDelta: document.getElementById('judgeWrongDelta'),
+
+        awaitingResumePanel: document.getElementById('awaitingResumePanel'),
+        lastJudgmentText: document.getElementById('lastJudgmentText'),
+        unlockedCountBadge: document.getElementById('unlockedCountBadge'),
+        resumeStealBtn: document.getElementById('resumeStealBtn'),
+        resumeRevealBtn: document.getElementById('resumeRevealBtn'),
+
+        revealClueBtn: document.getElementById('revealClueBtn'),
+        cancelClueBtn: document.getElementById('cancelClueBtn'),
+        backToBoardBtn: document.getElementById('backToBoardBtn'),
+
+        finishedRankingsList: document.getElementById('finishedRankingsList'),
+        finishedBackBoardBtn: document.getElementById('finishedBackBoardBtn'),
+        finishedNewGameBtn: document.getElementById('finishedNewGameBtn'),
+
+        sidebarTeamCount: document.getElementById('sidebarTeamCount'),
+        addTeamForm: document.getElementById('addTeamForm'),
+        newTeamNameInput: document.getElementById('newTeamNameInput'),
+        newTeamSwatches: document.getElementById('newTeamSwatches'),
+        teamsList: document.getElementById('teamsList'),
+
+        negativePenaltyToggle: document.getElementById('negativePenaltyToggle'),
+        answerTimerInput: document.getElementById('answerTimerInput'),
+        eventLogList: document.getElementById('eventLogList'),
+
+        resetModal: document.getElementById('resetModal'),
+        resetKeepTeamsBtn: document.getElementById('resetKeepTeamsBtn'),
+        resetClearTeamsBtn: document.getElementById('resetClearTeamsBtn'),
+        closeResetModalBtn: document.getElementById('closeResetModalBtn'),
+
+        editTeamModal: document.getElementById('editTeamModal'),
+        editTeamForm: document.getElementById('editTeamForm'),
+        editTeamIdInput: document.getElementById('editTeamIdInput'),
+        editTeamNameInput: document.getElementById('editTeamNameInput'),
+        editTeamScoreInput: document.getElementById('editTeamScoreInput'),
+        editTeamSwatches: document.getElementById('editTeamSwatches'),
+        closeEditTeamModalBtn: document.getElementById('closeEditTeamModalBtn'),
+
+        confirmModal: document.getElementById('confirmModal'),
+        confirmModalTitle: document.getElementById('confirmModalTitle'),
+        confirmModalDesc: document.getElementById('confirmModalDesc'),
+        confirmCancelBtn: document.getElementById('confirmCancelBtn'),
+        confirmOkBtn: document.getElementById('confirmOkBtn'),
+
+        boardEditorModal: document.getElementById('boardEditorModal'),
+        editorAudioFileCount: document.getElementById('editorAudioFileCount'),
+        rescanAudioFilesBtn: document.getElementById('rescanAudioFilesBtn'),
+        closeBoardEditorBtn: document.getElementById('closeBoardEditorBtn'),
+        editorBoardTitleInput: document.getElementById('editorBoardTitleInput'),
+        editorBoardSubtitleInput: document.getElementById('editorBoardSubtitleInput'),
+        editorAddCategoryBtn: document.getElementById('editorAddCategoryBtn'),
+        editorAddRowBtn: document.getElementById('editorAddRowBtn'),
+        editorGridContainer: document.getElementById('editorGridContainer'),
+        editorClueForm: document.getElementById('editorClueForm'),
+        editorSelectedClueLabel: document.getElementById('editorSelectedClueLabel'),
+        editorDeleteClueBtn: document.getElementById('editorDeleteClueBtn'),
+        editorClueAudioFileSelect: document.getElementById('editorClueAudioFileSelect'),
+        editorAutofillMetaBtn: document.getElementById('editorAutofillMetaBtn'),
+        editorClueValueInput: document.getElementById('editorClueValueInput'),
+        editorClueDdCheckbox: document.getElementById('editorClueDdCheckbox'),
+        editorClueArtistInput: document.getElementById('editorClueArtistInput'),
+        editorClueTitleInput: document.getElementById('editorClueTitleInput'),
+        editorClueYearInput: document.getElementById('editorClueYearInput'),
+        editorClueStartSecInput: document.getElementById('editorClueStartSecInput'),
+        editorClueEndSecInput: document.getElementById('editorClueEndSecInput'),
+        editorClueHintInput: document.getElementById('editorClueHintInput'),
+        editorPreviewAudio: document.getElementById('editorPreviewAudio'),
+        editorSetStartFromPreviewBtn: document.getElementById('editorSetStartFromPreviewBtn'),
+        cancelBoardEditorBtn: document.getElementById('cancelBoardEditorBtn'),
+        saveBoardEditorBtn: document.getElementById('saveBoardEditorBtn')
+    };
+
+    function escapeHtml(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function parseTimestampMs(val) {
+        if (val === null || val === undefined || val === '') return null;
+        if (typeof val === 'number') {
+            if (!Number.isFinite(val)) return null;
+            return val > 1e12 ? val : val * 1000;
+        }
+        if (typeof val === 'string') {
+            const num = Number(val);
+            if (Number.isFinite(num) && val.trim() !== '') {
+                return num > 1e12 ? num : num * 1000;
+            }
+            const parsed = Date.parse(val);
+            return Number.isFinite(parsed) ? parsed : null;
+        }
+        return null;
+    }
+
+    function showToast(message, variant = 'info') {
+        clearTimeout(toastTimer);
+        els.hostToast.textContent = message;
+        els.hostToast.className = `host-toast host-toast--${variant}`;
+        toastTimer = setTimeout(() => {
+            els.hostToast.classList.add('hidden');
+        }, 3600);
+    }
+
+    async function apiRequest(path, method = 'POST', payload = undefined, { applyResponseState = true } = {}) {
+        const realtime = window.BiisiRealtime;
+        const options = { method };
+        if (payload !== undefined) {
+            options.body = JSON.stringify(payload);
+        }
+
+        let result;
+        if (realtime && typeof realtime.apiFetch === 'function') {
+            result = await realtime.apiFetch(path, options);
+        } else {
+            const base = realtime && typeof realtime.getApiBase === 'function' ? realtime.getApiBase() : '';
+            const res = await fetch(`${base}${path}`, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: options.body
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.error || data.message || `Virhe (${res.status})`);
+            }
+            result = data;
+        }
+
+        if (result instanceof Response) {
+            const data = await result.json().catch(() => ({}));
+            if (!result.ok) {
+                throw new Error(data.error || data.message || `Virhe (${result.status})`);
+            }
+            result = data;
+        }
+
+        if (result && typeof result === 'object') {
+            if (result.ok === false) {
+                throw new Error(result.error || result.message || 'Pyynnön suoritus epäonnistui. Tarkista yhteys palvelimeen ja yritä uudelleen.');
+            }
+            if (applyResponseState && result.state) {
+                applyState(result.state);
+            }
+        }
+        return result;
+    }
+
+    async function runAction(fn, successMsg = '') {
+        try {
+            const res = await fn();
+            if (successMsg) showToast(successMsg, 'success');
+            return res;
+        } catch (err) {
+            showToast(err?.message || 'Yhteysvirhe palvelimeen. Tarkista lähiverkko ja yritä uudelleen.', 'error');
+            return null;
+        }
+    }
+
+    function renderSwatches(container, selectedColor, onSelect) {
+        container.innerHTML = TEAM_COLORS.map((color) => {
+            const active = color.toLowerCase() === String(selectedColor || '').toLowerCase();
+            return `
+                <button
+                    type="button"
+                    class="swatch-btn ${active ? 'is-selected' : ''}"
+                    data-color="${color}"
+                    style="--swatch-color: ${color};"
+                    aria-label="Väri ${color}"
+                    aria-pressed="${active ? 'true' : 'false'}"
+                ></button>
+            `;
+        }).join('');
+
+        container.querySelectorAll('.swatch-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                onSelect(btn.dataset.color);
+                renderSwatches(container, btn.dataset.color, onSelect);
+            });
+        });
+    }
+
+    function updateConnectionStatus(status) {
+        let isConnected = false;
+        if (status === true) {
+            isConnected = true;
+        } else if (typeof status === 'string') {
+            isConnected = ['connected', 'open', 'live', 'sse', 'polling', 'ok'].includes(status.toLowerCase());
+        } else if (status && typeof status === 'object') {
+            isConnected = Boolean(status.connected) || ['connected', 'open', 'live'].includes(String(status.state || status.status || '').toLowerCase());
+        }
+
+        els.connStatusPill.className = `pill ${isConnected ? 'pill--ok' : 'pill--warn'}`;
+        els.connStatusText.textContent = isConnected ? 'Yhdistetty' : 'Yhdistetään...';
+    }
+
+    function openModal(modalEl) {
+        modalEl.classList.remove('hidden');
+    }
+
+    function closeModal(modalEl) {
+        modalEl.classList.add('hidden');
+    }
+
+    function openConfirmModal(title, desc, okLabel, onConfirm) {
+        els.confirmModalTitle.textContent = title;
+        els.confirmModalDesc.textContent = desc;
+        els.confirmOkBtn.textContent = okLabel;
+        pendingConfirmAction = onConfirm;
+        openModal(els.confirmModal);
+    }
+
+    function formatLastJudgment(lj) {
+        if (!lj) return 'Edellinen vastaus tuomittu';
+        if (typeof lj === 'string') return lj;
+        if (lj.message) return lj.message;
+        const team = lj.team_name || 'Tiimi';
+        const resLabel = RESULT_LABELS[lj.result] || lj.result || '';
+        const delta = lj.points_delta ?? lj.delta ?? lj.points;
+        const deltaStr = typeof delta === 'number' ? ` (${delta > 0 ? '+' : ''}${delta} p)` : '';
+        return `${team}: ${resLabel}${deltaStr}`;
+    }
+
+    function getTeamById(state, teamId) {
+        if (!teamId || !state?.teams) return null;
+        return state.teams.find((t) => t.id === teamId) || null;
+    }
+
+    function getEligibleTeams(state, activeClue) {
+        const teams = state?.teams || [];
+        if (!activeClue) return teams;
+        const locked = new Set(activeClue.locked_out_team_ids || []);
+        return teams.filter((t) => !locked.has(t.id) && t.id !== activeClue.half_awarded_team_id);
+    }
+
+    function renderHeader(state) {
+        const audioReady = Boolean(state.tv_audio_ready);
+        els.tvAudioPill.className = `pill ${audioReady ? 'pill--ok' : 'pill--warn'}`;
+        els.tvAudioText.textContent = audioReady ? 'TV-äänet päällä' : 'Aktivoi äänet /tv-ruudulla!';
+
+        els.phaseBtns.forEach((btn) => {
+            const targetPhase = btn.dataset.phase;
+            const isCurrent = state.phase === targetPhase;
+            btn.classList.toggle('is-active', isCurrent);
+            btn.disabled = state.phase === 'clue' && targetPhase !== state.phase;
+            btn.title = state.phase === 'clue' ? 'Sulje tai paljasta aktiivinen laatta ensin' : '';
+        });
+    }
+
+    function renderLobby(state) {
+        const categories = state.categories || [];
+        const totalClues = categories.reduce((sum, cat) => sum + (cat.clues?.length || 0), 0);
+        const teams = state.teams || [];
+
+        els.lobbyBoardTitle.textContent = state.board_title || 'Biisi-Jeopardy';
+        els.lobbyBoardSubtitle.textContent = state.board_subtitle || 'Tarkista TV-äänet ja tiimit ennen pelilaudan avaamista.';
+        els.lobbyTeamCount.textContent = `${teams.length} ${teams.length === 1 ? 'tiimi' : 'tiimiä'}`;
+        els.lobbyAudioReady.textContent = state.tv_audio_ready ? 'Valmiina (/tv päällä)' : 'Aktivoi /tv-ruudulla!';
+        els.lobbyAudioReady.className = `readiness-item__value ${state.tv_audio_ready ? 'text-green' : 'text-amber'}`;
+        els.lobbyClueCount.textContent = `${totalClues} laattaa (${categories.length} kategoriaa)`;
+
+        if (teams.length === 0) {
+            els.lobbyTeamsGrid.innerHTML = '<p class="empty-state">Ei vielä liittyneitä tiimejä. Lisää tiimit oikealta tai pyydä pelaajia liittymään osoitteessa <code>/play</code>.</p>';
+            return;
+        }
+
+        els.lobbyTeamsGrid.innerHTML = teams.map((team) => `
+            <div class="lobby-team-chip" style="--team-color: ${escapeHtml(team.color || '#E8C568')};">
+                <span class="team-dot" style="background-color: ${escapeHtml(team.color || '#E8C568')};"></span>
+                <span class="lobby-team-chip__name">${escapeHtml(team.name)}</span>
+                <span class="lobby-team-chip__score">${team.score} p</span>
+            </div>
+        `).join('');
+    }
+
+    function renderBoard(state) {
+        const categories = state.categories || [];
+        let totalClues = 0;
+        let remainingClues = 0;
+
+        categories.forEach((cat) => {
+            (cat.clues || []).forEach((clue) => {
+                totalClues += 1;
+                if (!clue.played) remainingClues += 1;
+            });
+        });
+
+        const controlTeam = getTeamById(state, state.board_control_team_id);
+        const turnHtml = controlTeam
+            ? `<span class="board-turn-pill"><span class="team-dot" style="background-color:${escapeHtml(controlTeam.color)}"></span>Vuorossa: <strong>${escapeHtml(controlTeam.name)}</strong></span>`
+            : `<span class="muted-text">Valitse laatta pelilaudalta</span>`;
+
+        if (totalClues > 0 && remainingClues === 0) {
+            els.boardStatusBanner.className = 'board-banner board-banner--complete';
+            els.boardStatusBanner.innerHTML = `
+                <div>
+                    <strong>Kaikki ${totalClues} laattaa pelattu!</strong>
+                    <span class="muted-text">Peli on valmis palkintopallia varten.</span>
+                </div>
+                <button type="button" id="goToPodiumBtn" class="btn btn--gold">
+                    Kaikki pelattu! Siirry palkintopallille
+                </button>
+            `;
+            document.getElementById('goToPodiumBtn')?.addEventListener('click', () => {
+                runAction(() => apiRequest('/api/host/phase', 'POST', { phase: 'finished' }));
+            });
+        } else {
+            els.boardStatusBanner.className = 'board-banner';
+            els.boardStatusBanner.innerHTML = `
+                <div class="board-banner__left">
+                    <span class="badge badge--blue">Jäljellä ${remainingClues} / ${totalClues} laattaa</span>
+                    ${turnHtml}
+                </div>
+                <span class="muted-text">Klikkaa laattaa avataksesi sen TV:ssä</span>
+            `;
+        }
+
+        if (categories.length === 0) {
+            els.mirrorBoard.style.gridTemplateColumns = '1fr';
+            els.mirrorBoard.innerHTML = '<div class="panel-card empty-state">Pelilauta on tyhjä. Tarkista board.json ja paina "Lataa lauta".</div>';
+            return;
+        }
+
+        els.mirrorBoard.style.gridTemplateColumns = `repeat(${categories.length}, minmax(140px, 1fr))`;
+        els.mirrorBoard.innerHTML = categories.map((cat) => {
+            const cluesHtml = (cat.clues || []).map((clue) => {
+                const isPlayed = Boolean(clue.played);
+                const isDd = Boolean(clue.daily_double);
+                const songLabel = [clue.artist, clue.title].filter(Boolean).join(' — ') || 'Tuntematon kappale';
+                return `
+                    <button
+                        type="button"
+                        class="mirror-tile ${isPlayed ? 'is-played' : ''} ${isDd ? 'is-dd' : ''}"
+                        data-clue-id="${escapeHtml(clue.id)}"
+                        ${isPlayed ? 'disabled' : ''}
+                    >
+                        <div class="mirror-tile__top">
+                            <span class="mirror-tile__value">${clue.value}</span>
+                            ${isDd ? '<span class="mirror-tile__dd">TUPLAPOTTI</span>' : ''}
+                            ${isPlayed ? '<span class="mirror-tile__check" aria-label="Pelattu">✓</span>' : ''}
+                        </div>
+                        <div class="mirror-tile__song">${escapeHtml(songLabel)}</div>
+                    </button>
+                `;
+            }).join('');
+
+            return `
+                <div class="mirror-col">
+                    <div class="mirror-cat-header">${escapeHtml(cat.name)}</div>
+                    <div class="mirror-col__tiles">${cluesHtml}</div>
+                </div>
+            `;
+        }).join('');
+
+        els.mirrorBoard.querySelectorAll('.mirror-tile:not([disabled])').forEach((tile) => {
+            tile.addEventListener('click', () => {
+                const clueId = tile.dataset.clueId;
+                runAction(() => apiRequest('/api/host/select-clue', 'POST', { clue_id: clueId }));
+            });
+        });
+    }
+
+    function renderClue(state) {
+        const ac = state.active_clue;
+        if (!ac) return;
+
+        const isDd = Boolean(ac.is_daily_double);
+        const status = ac.status || 'ready';
+        const baseStake = isDd && ac.wager ? Number(ac.wager) : Number(ac.value || 0);
+        const remainingPoints = ac.remaining_points != null ? Number(ac.remaining_points) : baseStake;
+
+        // Spoiler Card
+        els.clueCategoryBadge.textContent = ac.category_name || 'Kategoria';
+        els.clueValueBadge.textContent = isDd && ac.wager ? `Panos: ${ac.wager} p (arvo ${ac.value})` : `${ac.value} p`;
+        els.clueDdBadge.classList.toggle('hidden', !isDd);
+
+        if (ac.half_awarded) {
+            els.clueHalfBadge.textContent = `Puolikas (+50%) jaettu — jäljellä ${remainingPoints} p`;
+            els.clueHalfBadge.classList.remove('hidden');
+        } else {
+            els.clueHalfBadge.classList.add('hidden');
+        }
+
+        els.clueStatusBadge.textContent = STATUS_LABELS[status] || status;
+        els.clueStatusBadge.className = `clue-state-pill clue-state-pill--${status}`;
+
+        const spoilerSong = [ac.artist, ac.title].filter(Boolean).join(' — ') || 'Tuntematon kappale';
+        els.clueSpoilerTitle.textContent = spoilerSong;
+
+        if (ac.year) {
+            els.clueSpoilerYear.textContent = `Vuosi: ${ac.year}`;
+            els.clueSpoilerYear.classList.remove('hidden');
+        } else {
+            els.clueSpoilerYear.classList.add('hidden');
+        }
+
+        if (ac.hint) {
+            els.clueSpoilerHint.textContent = `Vihje: ${ac.hint}`;
+            els.clueSpoilerHint.classList.remove('hidden');
+        } else {
+            els.clueSpoilerHint.classList.add('hidden');
+        }
+
+        // Tuplapotti Wager Panel
+        const showWager = isDd && status === 'daily_double_wager';
+        els.ddWagerPanel.classList.toggle('hidden', !showWager);
+        if (showWager) {
+            const teams = state.teams || [];
+            const defaultTeamId = ac.daily_double_team_id || state.board_control_team_id || (teams[0]?.id || '');
+
+            if (document.activeElement !== els.ddTeamSelect) {
+                const prevTeam = els.ddTeamSelect.value;
+                els.ddTeamSelect.innerHTML = teams.length
+                    ? teams.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${t.score} p)</option>`).join('')
+                    : '<option value="">Ei tiimejä</option>';
+
+                if (lastWagerClueId !== ac.clue_id) {
+                    els.ddTeamSelect.value = defaultTeamId;
+                } else if (prevTeam && teams.some((t) => t.id === prevTeam)) {
+                    els.ddTeamSelect.value = prevTeam;
+                } else {
+                    els.ddTeamSelect.value = defaultTeamId;
+                }
+            }
+
+            const bounds = getDdWagerBounds(state, els.ddTeamSelect.value);
+            els.ddWagerRangeText.textContent = `${bounds.min} – ${bounds.max} p`;
+            els.ddWagerInput.min = String(bounds.min);
+            els.ddWagerInput.max = String(bounds.max);
+
+            if (lastWagerClueId !== ac.clue_id && document.activeElement !== els.ddWagerInput) {
+                const initialWager = ac.wager ? Number(ac.wager) : Math.min(bounds.max, Math.max(bounds.min, Number(ac.value || bounds.min)));
+                els.ddWagerInput.value = String(initialWager);
+            }
+            lastWagerClueId = ac.clue_id;
+        } else {
+            lastWagerClueId = null;
+        }
+
+        // TV Audio Remote
+        const audio = state.audio_state || {};
+        const audioStatus = audio.status || 'stopped';
+        if (audioStatus === 'playing') {
+            els.audioStateBadge.className = 'audio-pill audio-pill--playing';
+            els.audioStateText.textContent = 'Soi';
+        } else if (audioStatus === 'paused') {
+            els.audioStateBadge.className = 'audio-pill audio-pill--paused';
+            els.audioStateText.textContent = 'Tauko';
+        } else {
+            els.audioStateBadge.className = 'audio-pill audio-pill--stopped';
+            els.audioStateText.textContent = 'Pysäytetty';
+        }
+
+        if (!isDraggingVolume && document.activeElement !== els.audioVolumeSlider) {
+            const rawVol = audio.volume != null ? Number(audio.volume) : 0.8;
+            const pct = rawVol > 1 ? Math.round(rawVol) : Math.round(rawVol * 100);
+            const clamped = Math.max(0, Math.min(100, pct));
+            els.audioVolumeSlider.value = String(clamped);
+            els.audioVolumePct.textContent = `${clamped}%`;
+        }
+
+        const showDdTimerBtn = isDd && status !== 'daily_double_wager' && status !== 'revealed';
+        els.ddTimerActionWrap.classList.toggle('hidden', !showDdTimerBtn);
+        updateHostAudioProgress();
+
+        // Buzzer Controls
+        const buzzersOpen = Boolean(ac.buzzers_open);
+        els.buzzersStateBadge.textContent = buzzersOpen ? 'Auki' : 'Lukittu';
+        els.buzzersStateBadge.className = `badge ${buzzersOpen ? 'badge--green' : 'badge--muted'}`;
+
+        els.toggleBuzzersBtn.textContent = buzzersOpen ? 'Lukitse painikkeet' : 'Avaa painikkeet';
+        els.toggleBuzzersBtn.className = `btn btn--lg btn--full ${buzzersOpen ? 'btn--amber' : 'btn--green'}`;
+        els.toggleBuzzersBtn.disabled = isDd || status === 'buzzed' || status === 'revealed';
+
+        els.clearBuzzBtn.classList.toggle('hidden', status !== 'buzzed');
+
+        const eligibleTeams = getEligibleTeams(state, ac);
+        if (isDd) {
+            els.buzzerEligibilityNote.textContent = 'Tuplapotti: vain valittu tiimi vastaa tähän laattaan.';
+        } else {
+            els.buzzerEligibilityNote.textContent = `Oikeutettuja tiimejä: ${eligibleTeams.length} / ${(state.teams || []).length}`;
+        }
+
+        // Judging Panel
+        const showJudging = status === 'buzzed' || (isDd && status !== 'daily_double_wager' && status !== 'revealed');
+        els.judgingPanel.classList.toggle('hidden', !showJudging);
+        if (showJudging) {
+            const activeTeamId = ac.buzzed_team_id || ac.daily_double_team_id || state.board_control_team_id;
+            const teamObj = getTeamById(state, activeTeamId);
+            const teamName = ac.buzzed_team_name || teamObj?.name || 'Vastaava tiimi';
+            const teamColor = ac.buzzed_team_color || teamObj?.color || '#E8C568';
+
+            els.answeringTeamDot.style.backgroundColor = teamColor;
+            els.answeringTeamName.textContent = teamName;
+
+            const fullDelta = remainingPoints;
+            const halfDelta = Math.floor(baseStake / 2);
+            const hasPenalty = Boolean(state.settings?.negative_penalty);
+            const wrongDelta = hasPenalty ? -remainingPoints : 0;
+
+            els.judgeFullDelta.textContent = `+${fullDelta} p`;
+            els.judgeHalfDelta.textContent = `+${halfDelta} p`;
+            els.judgeWrongDelta.textContent = wrongDelta < 0 ? `${wrongDelta} p` : '0 p';
+            els.judgeHalfBtn.disabled = Boolean(ac.half_awarded);
+            updateHostCountdown();
+        }
+
+        // Awaiting Resume Panel
+        const showResume = status === 'awaiting_resume';
+        els.awaitingResumePanel.classList.toggle('hidden', !showResume);
+        if (showResume) {
+            els.lastJudgmentText.textContent = formatLastJudgment(ac.last_judgment);
+            els.unlockedCountBadge.textContent = `${eligibleTeams.length} ${eligibleTeams.length === 1 ? 'tiimi' : 'tiimiä'} jäljellä`;
+            els.resumeStealBtn.disabled = eligibleTeams.length === 0;
+        }
+
+        // Clue Footer
+        const isRevealed = status === 'revealed';
+        els.revealClueBtn.disabled = isRevealed;
+        els.cancelClueBtn.disabled = isRevealed || Boolean(ac.half_awarded);
+        els.backToBoardBtn.classList.toggle('hidden', !isRevealed);
+    }
+
+    function renderFinished(state) {
+        const teams = [...(state.teams || [])].sort((a, b) => {
+            if (a.rank != null && b.rank != null && a.rank !== b.rank) return a.rank - b.rank;
+            return (b.score || 0) - (a.score || 0);
+        });
+
+        if (teams.length === 0) {
+            els.finishedRankingsList.innerHTML = '<p class="empty-state">Ei tiimejä lopputuloksissa.</p>';
+            return;
+        }
+
+        els.finishedRankingsList.innerHTML = teams.map((team, idx) => {
+            const rank = team.rank ?? (idx + 1);
+            const medalClass = rank === 1 ? 'podium-row--gold' : rank === 2 ? 'podium-row--silver' : rank === 3 ? 'podium-row--bronze' : '';
+            return `
+                <div class="podium-row ${medalClass}">
+                    <div class="podium-row__rank">#${rank}</div>
+                    <span class="team-dot team-dot--lg" style="background-color: ${escapeHtml(team.color || '#E8C568')};"></span>
+                    <div class="podium-row__name">${escapeHtml(team.name)}</div>
+                    <div class="podium-row__score">${team.score} p</div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    function renderTeamsSidebar(state) {
+        const teams = state.teams || [];
+        const ac = state.active_clue;
+        const lockedIds = new Set(ac?.locked_out_team_ids || []);
+        const answeringTeamId = ac && (ac.status === 'buzzed' || (ac.is_daily_double && ac.status !== 'daily_double_wager' && ac.status !== 'revealed'))
+            ? (ac.buzzed_team_id || ac.daily_double_team_id)
+            : null;
+
+        els.sidebarTeamCount.textContent = String(teams.length);
+
+        if (teams.length === 0) {
+            els.teamsList.innerHTML = '<p class="empty-state">Ei vielä tiimejä.</p>';
+            return;
+        }
+
+        els.teamsList.innerHTML = teams.map((team) => {
+            const hasTurn = state.board_control_team_id === team.id;
+            const isAnswering = state.phase === 'clue' && answeringTeamId === team.id;
+            const isLocked = state.phase === 'clue' && (lockedIds.has(team.id) || ac?.half_awarded_team_id === team.id);
+            const teamColor = team.color || '#E8C568';
+
+            return `
+                <article class="team-item ${isAnswering ? 'is-answering' : ''}" data-team-id="${escapeHtml(team.id)}">
+                    <div class="team-item__top">
+                        <div class="team-item__identity">
+                            <span class="team-dot" style="background-color: ${escapeHtml(teamColor)};"></span>
+                            <span class="team-item__name" title="${escapeHtml(team.name)}">${escapeHtml(team.name)}</span>
+                        </div>
+                        <span class="team-item__score">${team.score} p</span>
+                    </div>
+
+                    <div class="team-item__badges">
+                        ${isAnswering ? '<span class="mini-tag mini-tag--green">VASTAA</span>' : ''}
+                        ${isLocked ? '<span class="mini-tag mini-tag--red">LUKITTU</span>' : ''}
+                        ${hasTurn ? '<span class="mini-tag mini-tag--gold">VUORO</span>' : ''}
+                    </div>
+
+                    <div class="team-item__controls">
+                        <div class="score-nudges">
+                            <button type="button" class="nudge-btn" data-action="nudge" data-delta="-100" title="Vähennä 100 pistettä">-100</button>
+                            <button type="button" class="nudge-btn" data-action="nudge" data-delta="100" title="Lisää 100 pistettä">+100</button>
+                        </div>
+                        <div class="team-icon-actions">
+                            <button
+                                type="button"
+                                class="icon-btn ${hasTurn ? 'is-active-crown' : ''}"
+                                data-action="turn"
+                                title="Aseta pelivuoro (Vuoro)"
+                                aria-label="Aseta vuoro tiimille ${escapeHtml(team.name)}"
+                            >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M3 17l2-9 4.5 4L12 5l2.5 7L19 8l2 9H3z"></path>
+                                    <line x1="3" y1="20" x2="21" y2="20"></line>
+                                </svg>
+                            </button>
+                            <button
+                                type="button"
+                                class="icon-btn"
+                                data-action="edit"
+                                title="Muokkaa tiimiä"
+                                aria-label="Muokkaa tiimiä ${escapeHtml(team.name)}"
+                            >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                                </svg>
+                            </button>
+                            <button
+                                type="button"
+                                class="icon-btn icon-btn--danger"
+                                data-action="delete"
+                                title="Poista tiimi"
+                                aria-label="Poista tiimi ${escapeHtml(team.name)}"
+                            >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="3 6 5 6 21 6"></polyline>
+                                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </article>
+            `;
+        }).join('');
+    }
+
+    function renderSettings(state) {
+        const settings = state.settings || {};
+        if (document.activeElement !== els.negativePenaltyToggle) {
+            els.negativePenaltyToggle.checked = Boolean(settings.negative_penalty);
+        }
+        if (document.activeElement !== els.answerTimerInput && settings.answer_timer_sec != null) {
+            els.answerTimerInput.value = String(settings.answer_timer_sec);
+        }
+    }
+
+    function formatEventTime(rawTime) {
+        const ms = parseTimestampMs(rawTime);
+        if (ms !== null) {
+            return new Date(ms).toLocaleTimeString('fi-FI', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+        }
+        return String(rawTime || '');
+    }
+
+    function getDdWagerBounds(state, teamId) {
+        const ac = state?.active_clue;
+        const selectedTeam = getTeamById(state, teamId);
+        const maxBoardVal = Number(state?.max_clue_value || ac?.wager_max || 500);
+        if (selectedTeam) {
+            const maxVal = Math.max(Number(selectedTeam.score || 0), maxBoardVal);
+            const minVal = maxVal >= 100 ? 100 : Math.min(100, maxVal);
+            return { min: minVal, max: maxVal };
+        }
+        const minVal = Number(ac?.wager_min ?? 100);
+        const maxVal = Number(ac?.wager_max ?? Math.max(minVal, maxBoardVal));
+        return { min: minVal, max: maxVal };
+    }
+
+    function renderEventLog(state) {
+        const events = state.events || [];
+        const sig = events.length ? `${events.length}:${events[0]?.id}:${events[events.length - 1]?.id}` : '0';
+        if (sig === lastEventsSignature) return;
+        lastEventsSignature = sig;
+
+        if (events.length === 0) {
+            els.eventLogList.innerHTML = '<li class="event-log__empty">Ei vielä tapahtumia.</li>';
+            return;
+        }
+
+        // Backend already prepends newest events at index 0
+        els.eventLogList.innerHTML = events.map((ev) => `
+            <li class="event-log__item">
+                <span class="event-log__time">${escapeHtml(formatEventTime(ev.time))}</span>
+                ${ev.tag ? `<span class="event-log__tag">${escapeHtml(ev.tag)}</span>` : ''}
+                <span class="event-log__msg">${escapeHtml(ev.message || '')}</span>
+            </li>
+        `).join('');
+    }
+
+    function updateHostCountdown() {
+        const state = currentState;
+        const ac = state?.active_clue;
+        if (!state || state.phase !== 'clue' || !ac) return;
+
+        const deadlineMs = parseTimestampMs(ac.answer_deadline);
+        const totalSec = Math.max(1, Number(state.settings?.answer_timer_sec || 10));
+
+        if (!deadlineMs) {
+            els.hostTimerValue.textContent = ac.is_daily_double ? 'Odottaa kelloa' : `${totalSec.toFixed(0)} s`;
+            els.hostTimerBar.style.width = '100%';
+            els.hostTimerBar.classList.remove('is-urgent');
+            return;
+        }
+
+        const nowServerMs = Date.now() + clockOffsetMs;
+        const remainingMs = Math.max(0, deadlineMs - nowServerMs);
+        const remainingSec = remainingMs / 1000;
+        const pct = Math.max(0, Math.min(100, (remainingSec / totalSec) * 100));
+
+        els.hostTimerValue.textContent = `${remainingSec.toFixed(1)} s`;
+        els.hostTimerBar.style.width = `${pct.toFixed(1)}%`;
+        els.hostTimerBar.classList.toggle('is-urgent', remainingSec <= 3 && remainingSec > 0);
+    }
+
+    function formatTimeMMSS(seconds) {
+        if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds)) || Number(seconds) < 0) {
+            return '--:--';
+        }
+        const total = Math.floor(Number(seconds));
+        const mins = Math.floor(total / 60);
+        const secs = total % 60;
+        return `${mins}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function getLiveAudioPositionSec(state) {
+        const audio = state?.audio_state;
+        if (!audio) return 0;
+        let pos = Number(audio.position_sec ?? audio.seek_sec ?? 0);
+        if (!Number.isFinite(pos) || pos < 0) pos = 0;
+
+        if (audio.status === 'playing' && audio.started_at !== null && audio.started_at !== undefined) {
+            const startedMs = parseTimestampMs(audio.started_at);
+            if (startedMs !== null) {
+                const nowServerMs = Date.now() + clockOffsetMs;
+                pos += Math.max(0, (nowServerMs - startedMs) / 1000);
+            }
+        }
+        const dur = audio.duration_sec !== null && audio.duration_sec !== undefined ? Number(audio.duration_sec) : null;
+        if (dur !== null && Number.isFinite(dur) && dur > 0) {
+            pos = Math.min(dur, pos);
+        }
+        return Math.max(0, pos);
+    }
+
+    function updateHostAudioProgress() {
+        const state = currentState;
+        const ac = state?.active_clue;
+        if (!state || state.phase !== 'clue' || !ac) return;
+
+        const audio = state.audio_state || {};
+        const dur = audio.duration_sec !== null && audio.duration_sec !== undefined ? Number(audio.duration_sec) : null;
+        const livePos = getLiveAudioPositionSec(state);
+
+        if (!isDraggingSeek) {
+            els.audioTimeCurrent.textContent = formatTimeMMSS(livePos);
+        }
+        els.audioTimeDuration.textContent = (dur && Number.isFinite(dur) && dur > 0) ? formatTimeMMSS(dur) : '--:--';
+
+        const disabled = ac.status === 'daily_double_wager' || ac.status === 'revealed';
+        els.audioSkipBackBtn.disabled = disabled;
+        els.audioSkipFwdBtn.disabled = disabled;
+        els.audioSkipFwd30Btn.disabled = disabled;
+        els.audioSeekSlider.disabled = disabled;
+
+        if (!isDraggingSeek && document.activeElement !== els.audioSeekSlider) {
+            const maxVal = (dur && Number.isFinite(dur) && dur > 0) ? Math.ceil(dur) : Math.max(180, Math.ceil(livePos + 30));
+            els.audioSeekSlider.max = String(maxVal);
+            els.audioSeekSlider.value = String(Math.min(maxVal, livePos).toFixed(1));
+        }
+    }
+
+    /* ======================================================================
+       Board & Song Editor Modal (/host)
+       ====================================================================== */
+
+    function makeSlugId(raw, fallback) {
+        const cleaned = String(raw || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '');
+        return cleaned || fallback;
+    }
+
+    function getUniqueId(existingSet, base) {
+        if (!existingSet.has(base)) {
+            existingSet.add(base);
+            return base;
+        }
+        let idx = 2;
+        while (existingSet.has(`${base}_${idx}`)) idx += 1;
+        const unique = `${base}_${idx}`;
+        existingSet.add(unique);
+        return unique;
+    }
+
+    function getSelectedEditorClue() {
+        const cats = editorDraftBoard?.categories || [];
+        if (!cats.length) return { cat: null, clue: null };
+        if (editorSelectedCatIdx >= cats.length) editorSelectedCatIdx = cats.length - 1;
+        if (editorSelectedCatIdx < 0) editorSelectedCatIdx = 0;
+        const cat = cats[editorSelectedCatIdx];
+        const clues = cat?.clues || [];
+        if (!clues.length) return { cat, clue: null };
+        if (editorSelectedClueIdx >= clues.length) editorSelectedClueIdx = clues.length - 1;
+        if (editorSelectedClueIdx < 0) editorSelectedClueIdx = 0;
+        return { cat, clue: clues[editorSelectedClueIdx] };
+    }
+
+    function updateEditorPreviewPlayer(clue) {
+        if (!els.editorPreviewAudio) return;
+        const isFile = clue?.audio?.type !== 'demo' && Boolean(clue?.audio?.src);
+        const targetUrl = isFile ? `/api/host/preview-audio?src=${encodeURIComponent(clue.audio.src)}` : '';
+        if (!isFile) {
+            els.editorPreviewAudio.pause();
+            els.editorPreviewAudio.removeAttribute('src');
+            els.editorPreviewAudio.load();
+            els.editorSetStartFromPreviewBtn.disabled = true;
+            return;
+        }
+        els.editorSetStartFromPreviewBtn.disabled = false;
+        if (els.editorPreviewAudio.getAttribute('data-preview-src') !== clue.audio.src) {
+            els.editorPreviewAudio.pause();
+            els.editorPreviewAudio.setAttribute('data-preview-src', clue.audio.src);
+            els.editorPreviewAudio.src = targetUrl;
+            els.editorPreviewAudio.load();
+        }
+    }
+
+    function renderEditorAudioOptions(selectedType, selectedSrc) {
+        const groups = new Map();
+        editorAudioFiles.forEach((f) => {
+            const folder = f.folder || 'Juuri';
+            if (!groups.has(folder)) groups.set(folder, []);
+            groups.get(folder).push(f);
+        });
+
+        let html = '<option value="__demo__">Sisäinen demo-syntetisaattori (ei tiedostoa)</option>';
+        const normalizedSrc = selectedSrc || '';
+        const hasKnownSrc = selectedType !== 'demo' && normalizedSrc && editorAudioFiles.some((f) => f.path === normalizedSrc);
+        if (selectedType !== 'demo' && normalizedSrc && !hasKnownSrc) {
+            html += `<option value="${escapeHtml(normalizedSrc)}">Nykyinen polku: ${escapeHtml(normalizedSrc)}</option>`;
+        }
+
+        groups.forEach((files, folder) => {
+            html += `<optgroup label="${escapeHtml(folder)}">`;
+            files.forEach((f) => {
+                const durLabel = f.duration_sec ? ` (${formatTimeMMSS(f.duration_sec)})` : '';
+                html += `<option value="${escapeHtml(f.path)}">${escapeHtml(f.filename)}${escapeHtml(durLabel)}</option>`;
+            });
+            html += '</optgroup>';
+        });
+
+        els.editorClueAudioFileSelect.innerHTML = html;
+        els.editorClueAudioFileSelect.value = (selectedType === 'demo' || !normalizedSrc) ? '__demo__' : normalizedSrc;
+        els.editorAudioFileCount.textContent = `${editorAudioFiles.length} äänitiedostoa`;
+    }
+
+    function renderEditorGrid() {
+        const cats = editorDraftBoard?.categories || [];
+        if (!cats.length) {
+            els.editorGridContainer.innerHTML = '<p class="empty-state">Ei kategorioita. Lisää kategoria yläpuolelta.</p>';
+            return;
+        }
+
+        const gridHtml = cats.map((cat, cIdx) => {
+            const tilesHtml = (cat.clues || []).map((clue, rIdx) => {
+                const isSelected = cIdx === editorSelectedCatIdx && rIdx === editorSelectedClueIdx;
+                const songLabel = [clue.artist, clue.title].filter(Boolean).join(' — ') || 'Ei kappaletta';
+                const isDemo = clue.audio?.type === 'demo' || !clue.audio?.src;
+                return `
+                    <button
+                        type="button"
+                        class="editor-tile-btn ${isSelected ? 'is-selected' : ''}"
+                        data-cat-idx="${cIdx}"
+                        data-clue-idx="${rIdx}"
+                    >
+                        <div class="editor-tile-btn__top">
+                            <span class="editor-tile-btn__val">${clue.value}</span>
+                            ${clue.daily_double ? '<span class="mini-tag mini-tag--gold">TP</span>' : ''}
+                            ${isDemo ? '<span class="mini-tag">DEMO</span>' : ''}
+                        </div>
+                        <div class="editor-tile-btn__song">${escapeHtml(songLabel)}</div>
+                    </button>
+                `;
+            }).join('');
+
+            return `
+                <div class="editor-col" data-cat-idx="${cIdx}">
+                    <div class="editor-cat-box">
+                        <input
+                            type="text"
+                            class="editor-cat-input"
+                            data-cat-idx="${cIdx}"
+                            value="${escapeHtml(cat.name)}"
+                            aria-label="Kategorian ${cIdx + 1} nimi"
+                        >
+                        <button
+                            type="button"
+                            class="editor-cat-del"
+                            data-cat-idx="${cIdx}"
+                            title="Poista kategoria"
+                            aria-label="Poista kategoria ${escapeHtml(cat.name)}"
+                            ${cats.length <= 1 ? 'disabled' : ''}
+                        >×</button>
+                    </div>
+                    <div class="editor-col__tiles">${tilesHtml}</div>
+                </div>
+            `;
+        }).join('');
+
+        els.editorGridContainer.innerHTML = `<div class="editor-grid" style="--editor-cols: ${cats.length};">${gridHtml}</div>`;
+    }
+
+    function populateEditorInspector() {
+        const { cat, clue } = getSelectedEditorClue();
+        if (!cat || !clue) {
+            els.editorSelectedClueLabel.textContent = 'Ei laattaa valittuna';
+            els.editorDeleteClueBtn.disabled = true;
+            return;
+        }
+
+        els.editorSelectedClueLabel.textContent = `${cat.name} • ${clue.value} p`;
+        els.editorDeleteClueBtn.disabled = (cat.clues || []).length <= 1;
+
+        const audio = clue.audio || { type: 'demo', src: '', start_sec: 0, end_sec: null };
+        editorPrevSrc = audio.src || '';
+        renderEditorAudioOptions(audio.type || 'demo', audio.src || '');
+
+        els.editorClueValueInput.value = String(clue.value ?? 100);
+        els.editorClueDdCheckbox.checked = Boolean(clue.daily_double);
+        els.editorClueArtistInput.value = clue.artist || '';
+        els.editorClueTitleInput.value = clue.title || '';
+        els.editorClueYearInput.value = clue.year != null ? String(clue.year) : '';
+        els.editorClueStartSecInput.value = String(audio.start_sec ?? 0);
+        els.editorClueEndSecInput.value = audio.end_sec != null ? String(audio.end_sec) : '';
+        els.editorClueHintInput.value = clue.hint || '';
+
+        updateEditorPreviewPlayer(clue);
+    }
+
+    function openBoardEditor() {
+        runAction(async () => {
+            const data = await apiRequest('/api/host/board-config', 'GET', undefined, { applyResponseState: false });
+            editorDraftBoard = data.board;
+            editorAudioFiles = data.files || [];
+            editorSelectedCatIdx = 0;
+            editorSelectedClueIdx = 0;
+
+            els.editorBoardTitleInput.value = editorDraftBoard.title || 'BIISI-JEOPARDY';
+            els.editorBoardSubtitleInput.value = editorDraftBoard.subtitle || '';
+            renderEditorGrid();
+            populateEditorInspector();
+            openModal(els.boardEditorModal);
+        });
+    }
+
+    function closeBoardEditor() {
+        if (els.editorPreviewAudio) {
+            els.editorPreviewAudio.pause();
+        }
+        closeModal(els.boardEditorModal);
+    }
+
+    function applyState(state) {
+        if (!state) return;
+        currentState = state;
+
+        const serverNowMs = parseTimestampMs(state.server_now);
+        if (serverNowMs !== null) {
+            clockOffsetMs = serverNowMs - Date.now();
+        }
+
+        renderHeader(state);
+
+        const phase = state.phase || 'lobby';
+        els.phaseLobby.classList.toggle('hidden', phase !== 'lobby');
+        els.phaseBoard.classList.toggle('hidden', phase !== 'board');
+        els.phaseClue.classList.toggle('hidden', phase !== 'clue');
+        els.phaseFinished.classList.toggle('hidden', phase !== 'finished');
+
+        if (phase === 'lobby') renderLobby(state);
+        if (phase === 'board') renderBoard(state);
+        if (phase === 'clue') {
+            renderClue(state);
+        } else {
+            lastWagerClueId = null;
+        }
+        if (phase === 'finished') renderFinished(state);
+
+        renderTeamsSidebar(state);
+        renderSettings(state);
+        renderEventLog(state);
+    }
+
+    function bindEvents() {
+        // Phase buttons & Start game
+        els.phaseBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const phase = btn.dataset.phase;
+                runAction(() => apiRequest('/api/host/phase', 'POST', { phase }));
+            });
+        });
+
+        els.startGameBtn.addEventListener('click', () => {
+            runAction(() => apiRequest('/api/host/phase', 'POST', { phase: 'board' }));
+        });
+
+        els.finishedBackBoardBtn.addEventListener('click', () => {
+            runAction(() => apiRequest('/api/host/phase', 'POST', { phase: 'board' }));
+        });
+
+        els.finishedNewGameBtn.addEventListener('click', () => {
+            openModal(els.resetModal);
+        });
+
+        // Header utility buttons
+        els.openBoardEditorBtn.addEventListener('click', openBoardEditor);
+        els.reloadBoardBtn.addEventListener('click', () => {
+            runAction(() => apiRequest('/api/host/reload-board', 'POST', {}), 'Pelilauta ladattu uudelleen.');
+        });
+
+        els.openResetModalBtn.addEventListener('click', () => {
+            openModal(els.resetModal);
+        });
+
+        // Reset modal actions
+        els.closeResetModalBtn.addEventListener('click', () => closeModal(els.resetModal));
+        els.resetKeepTeamsBtn.addEventListener('click', async () => {
+            closeModal(els.resetModal);
+            await runAction(() => apiRequest('/api/host/reset', 'POST', { keep_teams: true }), 'Pisteet ja pelilauta nollattu.');
+        });
+        els.resetClearTeamsBtn.addEventListener('click', async () => {
+            closeModal(els.resetModal);
+            await runAction(() => apiRequest('/api/host/reset', 'POST', { keep_teams: false }), 'Peli ja tiimit tyhjennetty.');
+        });
+
+        // Tuplapotti wager controls
+        els.ddTeamSelect.addEventListener('change', () => {
+            if (!currentState?.active_clue) return;
+            const bounds = getDdWagerBounds(currentState, els.ddTeamSelect.value);
+            els.ddWagerRangeText.textContent = `${bounds.min} – ${bounds.max} p`;
+            els.ddWagerInput.min = String(bounds.min);
+            els.ddWagerInput.max = String(bounds.max);
+        });
+
+        els.ddPresetMinBtn.addEventListener('click', () => {
+            if (!currentState?.active_clue) return;
+            const bounds = getDdWagerBounds(currentState, els.ddTeamSelect.value);
+            els.ddWagerInput.value = String(bounds.min);
+        });
+        els.ddPresetHalfBtn.addEventListener('click', () => {
+            if (!currentState?.active_clue) return;
+            const bounds = getDdWagerBounds(currentState, els.ddTeamSelect.value);
+            const halfVal = Math.max(bounds.min, Math.min(bounds.max, Math.round(bounds.max * 0.5)));
+            els.ddWagerInput.value = String(halfVal);
+        });
+        els.ddPresetMaxBtn.addEventListener('click', () => {
+            if (!currentState?.active_clue) return;
+            const bounds = getDdWagerBounds(currentState, els.ddTeamSelect.value);
+            els.ddWagerInput.value = String(bounds.max);
+        });
+
+        els.lockWagerBtn.addEventListener('click', () => {
+            const bounds = getDdWagerBounds(currentState, els.ddTeamSelect.value);
+            const raw = parseInt(els.ddWagerInput.value, 10);
+            if (!Number.isFinite(raw) || raw < bounds.min || raw > bounds.max) {
+                showToast(`Panoksen täytyy olla välillä ${bounds.min}–${bounds.max} p.`, 'error');
+                return;
+            }
+            const payload = { wager: raw };
+            if (els.ddTeamSelect.value) {
+                payload.team_id = els.ddTeamSelect.value;
+            }
+            runAction(() => apiRequest('/api/host/daily-double-wager', 'POST', payload));
+        });
+
+        // TV Audio Remote
+        els.audioPlayBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/audio', 'POST', { action: 'play' })));
+        els.audioPauseBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/audio', 'POST', { action: 'pause' })));
+        els.audioRestartBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/audio', 'POST', { action: 'restart' })));
+        els.audioStopBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/audio', 'POST', { action: 'stop' })));
+        els.audioSkipBackBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/audio', 'POST', { action: 'skip', delta_sec: -10 })));
+        els.audioSkipFwdBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/audio', 'POST', { action: 'skip', delta_sec: 15 })));
+        els.audioSkipFwd30Btn.addEventListener('click', () => runAction(() => apiRequest('/api/host/audio', 'POST', { action: 'skip', delta_sec: 30 })));
+
+        els.audioSeekSlider.addEventListener('pointerdown', () => { isDraggingSeek = true; });
+        els.audioSeekSlider.addEventListener('input', () => {
+            isDraggingSeek = true;
+            els.audioTimeCurrent.textContent = formatTimeMMSS(Number(els.audioSeekSlider.value));
+        });
+        els.audioSeekSlider.addEventListener('change', () => {
+            isDraggingSeek = false;
+            const targetSec = Number(els.audioSeekSlider.value);
+            if (Number.isFinite(targetSec) && targetSec >= 0) {
+                runAction(() => apiRequest('/api/host/audio', 'POST', { action: 'seek', seek_sec: targetSec }));
+            }
+        });
+
+        const sendVolume = (sliderVal) => {
+            const volFloat = Number((Math.max(0, Math.min(100, Number(sliderVal))) / 100).toFixed(2));
+            runAction(() => apiRequest('/api/host/audio', 'POST', { action: 'volume', volume: volFloat }));
+        };
+
+        els.audioVolumeSlider.addEventListener('pointerdown', () => { isDraggingVolume = true; });
+        window.addEventListener('pointerup', () => {
+            isDraggingVolume = false;
+            isDraggingSeek = false;
+        });
+
+        els.audioVolumeSlider.addEventListener('input', () => {
+            isDraggingVolume = true;
+            const val = Number(els.audioVolumeSlider.value);
+            els.audioVolumePct.textContent = `${val}%`;
+            if (!volumeThrottleTimer) {
+                volumeThrottleTimer = setTimeout(() => {
+                    volumeThrottleTimer = null;
+                    sendVolume(els.audioVolumeSlider.value);
+                }, 140);
+            }
+        });
+
+        els.audioVolumeSlider.addEventListener('change', () => {
+            isDraggingVolume = false;
+            clearTimeout(volumeThrottleTimer);
+            volumeThrottleTimer = null;
+            sendVolume(els.audioVolumeSlider.value);
+        });
+
+        els.ddStartTimerBtn.addEventListener('click', () => {
+            runAction(() => apiRequest('/api/host/daily-double-timer', 'POST', {}));
+        });
+
+        // Buzzer Controls
+        els.toggleBuzzersBtn.addEventListener('click', () => {
+            const currentlyOpen = Boolean(currentState?.active_clue?.buzzers_open);
+            runAction(() => apiRequest('/api/host/buzzers', 'POST', { open: !currentlyOpen }));
+        });
+        els.clearBuzzBtn.addEventListener('click', () => {
+            runAction(() => apiRequest('/api/host/clear-buzz', 'POST', {}));
+        });
+
+        // Judging
+        els.judgeFullBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/judge', 'POST', { result: 'full' })));
+        els.judgeHalfBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/judge', 'POST', { result: 'half' })));
+        els.judgeWrongBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/judge', 'POST', { result: 'wrong' })));
+
+        // Awaiting Resume
+        els.resumeStealBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/resume-steal', 'POST', {})));
+        els.resumeRevealBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/reveal', 'POST', {})));
+
+        // Clue Footer
+        els.revealClueBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/reveal', 'POST', {})));
+        els.cancelClueBtn.addEventListener('click', () => {
+            const ac = currentState?.active_clue;
+            const hasAttempts = (ac?.locked_out_team_ids?.length || 0) > 0 || ac?.status === 'buzzed';
+            if (hasAttempts) {
+                openConfirmModal(
+                    'Peruuta laatta',
+                    'Laatalla on jo aktiivisia tai lukittuja vastauksia. Haluatko varmasti palauttaa laatan pelaamattomaksi?',
+                    'Peruuta laatta',
+                    () => runAction(() => apiRequest('/api/host/cancel-clue', 'POST', {}))
+                );
+                return;
+            }
+            runAction(() => apiRequest('/api/host/cancel-clue', 'POST', {}));
+        });
+        els.backToBoardBtn.addEventListener('click', () => runAction(() => apiRequest('/api/host/back-to-board', 'POST', {})));
+
+        // Add team form
+        renderSwatches(els.newTeamSwatches, selectedNewColor, (color) => {
+            selectedNewColor = color;
+        });
+
+        els.addTeamForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const name = els.newTeamNameInput.value.trim();
+            if (!name) {
+                showToast('Anna tiimille nimi.', 'error');
+                return;
+            }
+            const res = await runAction(() => apiRequest('/api/teams', 'POST', {
+                name,
+                color: selectedNewColor
+            }, { applyResponseState: false }));
+            if (res) {
+                if (window.BiisiRealtime && typeof window.BiisiRealtime.refresh === 'function') {
+                    window.BiisiRealtime.refresh();
+                }
+                els.newTeamNameInput.value = '';
+                // Advance default swatch to next unused color for convenience
+                const usedColors = new Set((currentState?.teams || []).map((t) => String(t.color || '').toLowerCase()));
+                if (res.team?.color) {
+                    usedColors.add(String(res.team.color).toLowerCase());
+                }
+                const nextColor = TEAM_COLORS.find((c) => !usedColors.has(c.toLowerCase())) || TEAM_COLORS[(TEAM_COLORS.indexOf(selectedNewColor) + 1) % TEAM_COLORS.length];
+                selectedNewColor = nextColor;
+                renderSwatches(els.newTeamSwatches, selectedNewColor, (color) => {
+                    selectedNewColor = color;
+                });
+            }
+        });
+
+        // Delegated Team List Actions
+        els.teamsList.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-action]');
+            if (!btn) return;
+            const card = btn.closest('.team-item');
+            const teamId = card?.dataset.teamId;
+            if (!teamId) return;
+            const action = btn.dataset.action;
+            const team = getTeamById(currentState, teamId);
+
+            if (action === 'nudge') {
+                const delta = parseInt(btn.dataset.delta, 10);
+                runAction(() => apiRequest(`/api/host/team/${encodeURIComponent(teamId)}`, 'PATCH', { score_delta: delta }));
+            } else if (action === 'turn') {
+                runAction(() => apiRequest('/api/host/board-control', 'POST', { team_id: teamId }));
+            } else if (action === 'edit' && team) {
+                els.editTeamIdInput.value = team.id;
+                els.editTeamNameInput.value = team.name;
+                els.editTeamScoreInput.value = String(team.score ?? 0);
+                selectedEditColor = team.color || TEAM_COLORS[0];
+                renderSwatches(els.editTeamSwatches, selectedEditColor, (color) => {
+                    selectedEditColor = color;
+                });
+                openModal(els.editTeamModal);
+            } else if (action === 'delete') {
+                openConfirmModal(
+                    'Poista tiimi',
+                    `Haluatko varmasti poistaa tiimin "${team?.name || ''}" pelistä?`,
+                    'Poista tiimi',
+                    () => runAction(() => apiRequest(`/api/host/team/${encodeURIComponent(teamId)}`, 'DELETE'))
+                );
+            }
+        });
+
+        // Edit Team Modal
+        els.closeEditTeamModalBtn.addEventListener('click', () => closeModal(els.editTeamModal));
+        els.editTeamForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const teamId = els.editTeamIdInput.value;
+            const name = els.editTeamNameInput.value.trim();
+            const score = parseInt(els.editTeamScoreInput.value, 10);
+            if (!name || !Number.isFinite(score)) {
+                showToast('Tarkista tiimin nimi ja pistemäärä.', 'error');
+                return;
+            }
+            const res = await runAction(() => apiRequest(`/api/host/team/${encodeURIComponent(teamId)}`, 'PATCH', {
+                name,
+                color: selectedEditColor,
+                score
+            }), 'Tiimin tiedot päivitetty.');
+            if (res) closeModal(els.editTeamModal);
+        });
+
+        // Confirm Modal
+        els.confirmCancelBtn.addEventListener('click', () => {
+            pendingConfirmAction = null;
+            closeModal(els.confirmModal);
+        });
+        els.confirmOkBtn.addEventListener('click', async () => {
+            const action = pendingConfirmAction;
+            pendingConfirmAction = null;
+            closeModal(els.confirmModal);
+            if (action) await action();
+        });
+
+        // Close modals on backdrop click or Escape key
+        [els.resetModal, els.editTeamModal, els.confirmModal].forEach((modal) => {
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) closeModal(modal);
+            });
+        });
+        els.boardEditorModal.addEventListener('click', (e) => {
+            if (e.target === els.boardEditorModal) closeBoardEditor();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeModal(els.resetModal);
+                closeModal(els.editTeamModal);
+                closeModal(els.confirmModal);
+                if (!els.boardEditorModal.classList.contains('hidden')) {
+                    closeBoardEditor();
+                }
+            }
+        });
+
+        // Board & Song Editor Events
+        els.editorClueForm.addEventListener('submit', (e) => e.preventDefault());
+        els.closeBoardEditorBtn.addEventListener('click', closeBoardEditor);
+        els.cancelBoardEditorBtn.addEventListener('click', closeBoardEditor);
+
+        els.rescanAudioFilesBtn.addEventListener('click', () => {
+            runAction(async () => {
+                const data = await apiRequest('/api/host/audio-files', 'GET', undefined, { applyResponseState: false });
+                editorAudioFiles = data.files || [];
+                const { clue } = getSelectedEditorClue();
+                renderEditorAudioOptions(clue?.audio?.type || 'demo', clue?.audio?.src || '');
+            }, 'Äänikansiot skannattu uudelleen.');
+        });
+
+        els.editorBoardTitleInput.addEventListener('input', () => {
+            if (editorDraftBoard) editorDraftBoard.title = els.editorBoardTitleInput.value;
+        });
+        els.editorBoardSubtitleInput.addEventListener('input', () => {
+            if (editorDraftBoard) editorDraftBoard.subtitle = els.editorBoardSubtitleInput.value;
+        });
+
+        els.editorAddCategoryBtn.addEventListener('click', () => {
+            if (!editorDraftBoard) return;
+            const catIds = new Set(editorDraftBoard.categories.map((c) => c.id));
+            const clueIds = new Set(editorDraftBoard.categories.flatMap((c) => c.clues.map((cl) => cl.id)));
+            const templateValues = editorDraftBoard.categories[0]?.clues.map((c) => c.value) || [100, 200, 300, 400, 500];
+            const catNum = editorDraftBoard.categories.length + 1;
+            const catId = getUniqueId(catIds, `kat_${catNum}`);
+
+            const newClues = templateValues.map((val, rIdx) => ({
+                id: getUniqueId(clueIds, `${catId}_${val}`),
+                value: val,
+                artist: '',
+                title: '',
+                year: null,
+                hint: '',
+                daily_double: false,
+                audio: {
+                    type: 'demo',
+                    src: '',
+                    start_sec: 0,
+                    end_sec: 30,
+                    demo_pattern: (catNum * 5 + rIdx) % 25
+                }
+            }));
+            editorDraftBoard.categories.push({
+                id: catId,
+                name: `Kategoria ${catNum}`,
+                clues: newClues
+            });
+            editorSelectedCatIdx = editorDraftBoard.categories.length - 1;
+            editorSelectedClueIdx = 0;
+            renderEditorGrid();
+            populateEditorInspector();
+        });
+
+        els.editorAddRowBtn.addEventListener('click', () => {
+            if (!editorDraftBoard || !editorDraftBoard.categories.length) return;
+            const clueIds = new Set(editorDraftBoard.categories.flatMap((c) => c.clues.map((cl) => cl.id)));
+            const allMax = editorDraftBoard.categories.flatMap((c) => c.clues.map((cl) => Number(cl.value || 0)));
+            const nextVal = (allMax.length ? Math.max(...allMax) : 0) + 100;
+
+            editorDraftBoard.categories.forEach((cat, cIdx) => {
+                cat.clues.push({
+                    id: getUniqueId(clueIds, `${cat.id}_${nextVal}`),
+                    value: nextVal,
+                    artist: '',
+                    title: '',
+                    year: null,
+                    hint: '',
+                    daily_double: false,
+                    audio: {
+                        type: 'demo',
+                        src: '',
+                        start_sec: 0,
+                        end_sec: 30,
+                        demo_pattern: (cIdx * 5 + cat.clues.length) % 25
+                    }
+                });
+            });
+            renderEditorGrid();
+            populateEditorInspector();
+        });
+
+        els.editorGridContainer.addEventListener('click', (e) => {
+            if (!editorDraftBoard) return;
+            const delCatBtn = e.target.closest('.editor-cat-del');
+            if (delCatBtn) {
+                const cIdx = parseInt(delCatBtn.dataset.catIdx, 10);
+                if (editorDraftBoard.categories.length <= 1) return;
+                editorDraftBoard.categories.splice(cIdx, 1);
+                if (editorSelectedCatIdx >= editorDraftBoard.categories.length) {
+                    editorSelectedCatIdx = editorDraftBoard.categories.length - 1;
+                }
+                editorSelectedClueIdx = 0;
+                renderEditorGrid();
+                populateEditorInspector();
+                return;
+            }
+            const tileBtn = e.target.closest('.editor-tile-btn');
+            if (tileBtn) {
+                editorSelectedCatIdx = parseInt(tileBtn.dataset.catIdx, 10);
+                editorSelectedClueIdx = parseInt(tileBtn.dataset.clueIdx, 10);
+                renderEditorGrid();
+                populateEditorInspector();
+            }
+        });
+
+        els.editorGridContainer.addEventListener('input', (e) => {
+            const catInput = e.target.closest('.editor-cat-input');
+            if (!catInput || !editorDraftBoard) return;
+            const cIdx = parseInt(catInput.dataset.catIdx, 10);
+            if (editorDraftBoard.categories[cIdx]) {
+                editorDraftBoard.categories[cIdx].name = catInput.value;
+                if (cIdx === editorSelectedCatIdx) {
+                    const { clue } = getSelectedEditorClue();
+                    if (clue) els.editorSelectedClueLabel.textContent = `${catInput.value || 'Kategoria'} • ${clue.value} p`;
+                }
+            }
+        });
+
+        els.editorDeleteClueBtn.addEventListener('click', () => {
+            const { cat } = getSelectedEditorClue();
+            if (!cat || cat.clues.length <= 1) return;
+            cat.clues.splice(editorSelectedClueIdx, 1);
+            if (editorSelectedClueIdx >= cat.clues.length) {
+                editorSelectedClueIdx = cat.clues.length - 1;
+            }
+            renderEditorGrid();
+            populateEditorInspector();
+        });
+
+        els.editorClueAudioFileSelect.addEventListener('change', () => {
+            const { clue } = getSelectedEditorClue();
+            if (!clue) return;
+            const selected = els.editorClueAudioFileSelect.value;
+            const prevFile = editorAudioFiles.find((f) => f.path === editorPrevSrc);
+            if (selected === '__demo__') {
+                clue.audio = { ...(clue.audio || {}), type: 'demo', src: '' };
+                editorPrevSrc = '';
+            } else {
+                clue.audio = { ...(clue.audio || {}), type: 'file', src: selected, end_sec: null };
+                els.editorClueEndSecInput.value = '';
+                const nextFile = editorAudioFiles.find((f) => f.path === selected);
+                if (nextFile) {
+                    const artistEmptyOrAuto = !clue.artist.trim() || (prevFile && clue.artist.trim() === prevFile.guessed_artist);
+                    const titleEmptyOrAuto = !clue.title.trim() || (prevFile && clue.title.trim() === prevFile.guessed_title) || /^Demo\b/i.test(clue.title.trim());
+                    if (artistEmptyOrAuto && nextFile.guessed_artist) {
+                        clue.artist = nextFile.guessed_artist;
+                        els.editorClueArtistInput.value = nextFile.guessed_artist;
+                    }
+                    if (titleEmptyOrAuto && nextFile.guessed_title) {
+                        clue.title = nextFile.guessed_title;
+                        els.editorClueTitleInput.value = nextFile.guessed_title;
+                    }
+                }
+                editorPrevSrc = selected;
+            }
+            updateEditorPreviewPlayer(clue);
+            renderEditorGrid();
+        });
+
+        els.editorAutofillMetaBtn.addEventListener('click', () => {
+            const { clue } = getSelectedEditorClue();
+            if (!clue) return;
+            const selected = els.editorClueAudioFileSelect.value;
+            const fileObj = editorAudioFiles.find((f) => f.path === selected);
+            if (!fileObj) {
+                showToast('Valitse ensin paikallinen äänitiedosto.', 'info');
+                return;
+            }
+            clue.artist = fileObj.guessed_artist || clue.artist || '';
+            clue.title = fileObj.guessed_title || clue.title || '';
+            els.editorClueArtistInput.value = clue.artist;
+            els.editorClueTitleInput.value = clue.title;
+            renderEditorGrid();
+        });
+
+        const syncClueField = (fn, { resort = false } = {}) => {
+            const { cat, clue } = getSelectedEditorClue();
+            if (!cat || !clue) return;
+            fn(clue);
+            if (resort) {
+                const targetId = clue.id;
+                cat.clues.sort((a, b) => Number(a.value || 0) - Number(b.value || 0));
+                editorSelectedClueIdx = Math.max(0, cat.clues.findIndex((c) => c.id === targetId));
+            }
+            els.editorSelectedClueLabel.textContent = `${cat.name} • ${clue.value} p`;
+            renderEditorGrid();
+        };
+
+        els.editorClueValueInput.addEventListener('change', () => {
+            const v = parseInt(els.editorClueValueInput.value, 10);
+            if (Number.isFinite(v) && v > 0) {
+                syncClueField((c) => { c.value = v; }, { resort: true });
+            }
+        });
+        els.editorClueDdCheckbox.addEventListener('change', () => {
+            syncClueField((c) => { c.daily_double = els.editorClueDdCheckbox.checked; });
+        });
+        els.editorClueArtistInput.addEventListener('input', () => {
+            syncClueField((c) => { c.artist = els.editorClueArtistInput.value; });
+        });
+        els.editorClueTitleInput.addEventListener('input', () => {
+            syncClueField((c) => { c.title = els.editorClueTitleInput.value; });
+        });
+        els.editorClueYearInput.addEventListener('input', () => {
+            const raw = els.editorClueYearInput.value.trim();
+            syncClueField((c) => {
+                c.year = raw === '' ? null : parseInt(raw, 10);
+            });
+        });
+        els.editorClueHintInput.addEventListener('input', () => {
+            syncClueField((c) => { c.hint = els.editorClueHintInput.value; });
+        });
+        els.editorClueStartSecInput.addEventListener('input', () => {
+            const v = Number(els.editorClueStartSecInput.value);
+            syncClueField((c) => {
+                c.audio = { ...(c.audio || {}), start_sec: (Number.isFinite(v) && v >= 0) ? v : 0 };
+            });
+        });
+        els.editorClueEndSecInput.addEventListener('input', () => {
+            const raw = els.editorClueEndSecInput.value.trim();
+            const v = Number(raw);
+            syncClueField((c) => {
+                c.audio = { ...(c.audio || {}), end_sec: (raw !== '' && Number.isFinite(v) && v >= 0) ? v : null };
+            });
+        });
+
+        els.editorSetStartFromPreviewBtn.addEventListener('click', () => {
+            const { clue } = getSelectedEditorClue();
+            if (!clue || !els.editorPreviewAudio) return;
+            const curSec = Math.floor(els.editorPreviewAudio.currentTime || 0);
+            els.editorClueStartSecInput.value = String(curSec);
+            clue.audio = { ...(clue.audio || {}), start_sec: curSec };
+            showToast(`Alkuhetkeksi asetettu ${formatTimeMMSS(curSec)} (${curSec} s).`, 'info');
+        });
+
+        els.saveBoardEditorBtn.addEventListener('click', () => {
+            if (!editorDraftBoard) return;
+            // Ensure unique non-empty category and clue IDs before validation
+            const catIds = new Set();
+            const clueIds = new Set();
+            const cleanBoard = {
+                title: (editorDraftBoard.title || '').trim() || 'BIISI-JEOPARDY',
+                subtitle: (editorDraftBoard.subtitle || '').trim(),
+                categories: editorDraftBoard.categories.map((cat, cIdx) => {
+                    const catName = (cat.name || '').trim() || `Kategoria ${cIdx + 1}`;
+                    const catId = getUniqueId(catIds, cat.id || makeSlugId(catName, `kat_${cIdx + 1}`));
+                    return {
+                        id: catId,
+                        name: catName,
+                        clues: (cat.clues || []).map((cl, rIdx) => {
+                            const clueId = getUniqueId(clueIds, cl.id || `${catId}_${cl.value || (rIdx + 1) * 100}`);
+                            return {
+                                ...cl,
+                                id: clueId,
+                                value: Math.max(1, parseInt(cl.value, 10) || 100),
+                                year: (cl.year != null && Number.isFinite(Number(cl.year))) ? parseInt(cl.year, 10) : null
+                            };
+                        })
+                    };
+                })
+            };
+
+            runAction(async () => {
+                await apiRequest('/api/host/board-config', 'POST', { board: cleanBoard });
+                closeBoardEditor();
+            }, 'Pelilauta tallennettu ja päivitetty!');
+        });
+
+        // Settings
+        els.negativePenaltyToggle.addEventListener('change', () => {
+            runAction(() => apiRequest('/api/host/settings', 'POST', {
+                negative_penalty: els.negativePenaltyToggle.checked
+            }));
+        });
+
+        els.answerTimerInput.addEventListener('change', () => {
+            const raw = parseInt(els.answerTimerInput.value, 10);
+            const clamped = Math.max(3, Math.min(60, Number.isFinite(raw) ? raw : 10));
+            els.answerTimerInput.value = String(clamped);
+            runAction(() => apiRequest('/api/host/settings', 'POST', {
+                answer_timer_sec: clamped
+            }));
+        });
+    }
+
+    function init() {
+        bindEvents();
+        timerInterval = setInterval(() => {
+            updateHostCountdown();
+            updateHostAudioProgress();
+        }, 100);
+
+        if (window.BiisiRealtime && typeof window.BiisiRealtime.connect === 'function') {
+            window.BiisiRealtime.connect({
+                view: 'host',
+                onState: (state) => {
+                    updateConnectionStatus('connected');
+                    applyState(state);
+                },
+                onStatus: (status) => {
+                    updateConnectionStatus(status);
+                }
+            });
+        } else {
+            showToast('BiisiRealtime-moduulia ei löydy (/static/js/realtime.js).', 'error');
+        }
+    }
+
+    init();
+})();

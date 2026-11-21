@@ -1,0 +1,31 @@
+# Local music and audio files (excluded from git)
+music/*
+!music/.gitkeep
+static/audio/*
+!static/audio/.gitkeep
+*.wav
+*.mp3
+*.ogg
+*.m4a
+*.flac
+*.aac
+*.opus
+*.webm
+
+# Runtime game state & temporary files
+data/state.json
+*.tmp
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.coverage
+
+# OS & editor files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,436 @@
+{
+  "title": "BIISI-JEOPARDY",
+  "subtitle": "Arvaa kappale ja esittäjä!",
+  "categories": [
+    {
+      "id": "suomipop",
+      "name": "SUOMIPOPIN KLASSIKOT",
+      "clues": [
+        {
+          "id": "suomipop_100",
+          "value": 100,
+          "artist": "Leevi and the Leavings",
+          "title": "Pohjois-Karjala",
+          "year": 1988,
+          "hint": "Gösta Sundqvistin ikivihreä maaseutuhaaveilu vuodelta 1988.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 0
+          }
+        },
+        {
+          "id": "suomipop_200",
+          "value": 200,
+          "artist": "J. Karjalainen",
+          "title": "Sankarit",
+          "year": 1992,
+          "hint": "Kultajuhlien tunnusbiisi – keitä me oikeastaan olemme?",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 1
+          }
+        },
+        {
+          "id": "suomipop_300",
+          "value": 300,
+          "artist": "Ultra Bra",
+          "title": "Sinä lähdit pois",
+          "year": 1997,
+          "hint": "Suurkokoonpanon läpimurtohitti, joka alkaa tunnistettavalla torvisektiolla.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 2
+          }
+        },
+        {
+          "id": "suomipop_400",
+          "value": 400,
+          "artist": "Tehosekoitin",
+          "title": "Asfaltti polttaa",
+          "year": 1999,
+          "hint": "Lahden rockyhtyeen kesäinen rakkaushitti 90-luvun lopulta.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 3
+          }
+        },
+        {
+          "id": "suomipop_500",
+          "value": 500,
+          "artist": "PMMP",
+          "title": "Rusketusraidat",
+          "year": 2003,
+          "hint": "Paulan ja Miran debyyttisingle, jonka kertosäkeen jokainen osaa huutaa mukana.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "ysari",
+      "name": "90-LUVUN HITIT",
+      "clues": [
+        {
+          "id": "ysari_100",
+          "value": 100,
+          "artist": "Haddaway",
+          "title": "What Is Love",
+          "year": 1993,
+          "hint": "Eurodance-klassikko ja kuuluisa päännyökyttelysketsi.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 5
+          }
+        },
+        {
+          "id": "ysari_200",
+          "value": 200,
+          "artist": "Spice Girls",
+          "title": "Wannabe",
+          "year": 1996,
+          "hint": "Brittipopin tyttövoimaa – kerro mitä todella haluat!",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 6
+          }
+        },
+        {
+          "id": "ysari_300",
+          "value": 300,
+          "artist": "Darude",
+          "title": "Sandstorm",
+          "year": 1999,
+          "hint": "Suomalaisen konemusiikkihistorian tunnetuin instrumentaalihitti.",
+          "daily_double": true,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 7
+          }
+        },
+        {
+          "id": "ysari_400",
+          "value": 400,
+          "artist": "Aqua",
+          "title": "Barbie Girl",
+          "year": 1997,
+          "hint": "Tanskalais-norjalainen muovimaailman pop-ilmiö.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 8
+          }
+        },
+        {
+          "id": "ysari_500",
+          "value": 500,
+          "artist": "Eiffel 65",
+          "title": "Blue (Da Ba Dee)",
+          "year": 1998,
+          "hint": "Italialainen dance-hitti, jossa kaikki on sinistä.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 9
+          }
+        }
+      ]
+    },
+    {
+      "id": "leffapeli",
+      "name": "ELOKUVA- & PELIMUSIIKKI",
+      "clues": [
+        {
+          "id": "leffapeli_100",
+          "value": 100,
+          "artist": "Koji Kondo",
+          "title": "Super Mario Bros. Theme",
+          "year": 1985,
+          "hint": "Maailman tunnetuin tasohyppelypelin tunnussävelmä NES-konsolilta.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 10
+          }
+        },
+        {
+          "id": "leffapeli_200",
+          "value": 200,
+          "artist": "John Williams",
+          "title": "The Imperial March (Star Wars)",
+          "year": 1980,
+          "hint": "Darth Vaderin mahtipontinen sisääntulomarssi.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 11
+          }
+        },
+        {
+          "id": "leffapeli_300",
+          "value": 300,
+          "artist": "Celine Dion",
+          "title": "My Heart Will Go On",
+          "year": 1997,
+          "hint": "Jäävuoren ja valtamerialuksen kohtalokas Oscar-palkittu balladi.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 12
+          }
+        },
+        {
+          "id": "leffapeli_400",
+          "value": 400,
+          "artist": "Hirokazu Tanaka",
+          "title": "Tetris Theme (Korobeiniki)",
+          "year": 1989,
+          "hint": "Putoavien palikoiden venäläiseen kansanlauluun pohjautuva Game Boy -melodia.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 13
+          }
+        },
+        {
+          "id": "leffapeli_500",
+          "value": 500,
+          "artist": "Hans Zimmer",
+          "title": "Time (Inception)",
+          "year": 2010,
+          "hint": "Unien sisällä kulkevan elokuvan vähitellen kasvava orkesteriteema.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 14
+          }
+        }
+      ]
+    },
+    {
+      "id": "rock",
+      "name": "ROCKIN LEGENDAT",
+      "clues": [
+        {
+          "id": "rock_100",
+          "value": 100,
+          "artist": "Queen",
+          "title": "Bohemian Rhapsody",
+          "year": 1975,
+          "hint": "Kuusiminuuttinen oopperarockin mestariteos Freddie Mercurylta.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 15
+          }
+        },
+        {
+          "id": "rock_200",
+          "value": 200,
+          "artist": "AC/DC",
+          "title": "Highway to Hell",
+          "year": 1979,
+          "hint": "Australialaisen hard rockin klassikkoriffi kuumalta tieltä.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 16
+          }
+        },
+        {
+          "id": "rock_300",
+          "value": 300,
+          "artist": "Nirvana",
+          "title": "Smells Like Teen Spirit",
+          "year": 1991,
+          "hint": "Grunge-aallon räjäyttänyt sukupolvihymni Seattlesta.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 17
+          }
+        },
+        {
+          "id": "rock_400",
+          "value": 400,
+          "artist": "Europe",
+          "title": "The Final Countdown",
+          "year": 1986,
+          "hint": "Ruotsalainen kasarirockin syntikkaintro, joka lähtee kohti Venusta.",
+          "daily_double": true,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 18
+          }
+        },
+        {
+          "id": "rock_500",
+          "value": 500,
+          "artist": "Eppu Normaali",
+          "title": "Murheellisten laulujen maa",
+          "year": 1982,
+          "hint": "Ylöjärveläisen suomirockin terävin suomalaisen sielunmaiseman kuvaus.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 19
+          }
+        }
+      ]
+    },
+    {
+      "id": "bilehitit",
+      "name": "BILEHITIT 2000+",
+      "clues": [
+        {
+          "id": "bilehitit_100",
+          "value": 100,
+          "artist": "OutKast",
+          "title": "Hey Ya!",
+          "year": 2003,
+          "hint": "Ravistele sitä kuin Polaroid-kuvaa!",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 20
+          }
+        },
+        {
+          "id": "bilehitit_200",
+          "value": 200,
+          "artist": "The Killers",
+          "title": "Mr. Brightside",
+          "year": 2003,
+          "hint": "Indierock-bileiden ikuinen huudatusbiisi, josta ei pääse yli.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 21
+          }
+        },
+        {
+          "id": "bilehitit_300",
+          "value": 300,
+          "artist": "Avicii",
+          "title": "Levels",
+          "year": 2011,
+          "hint": "Etta Jamesin laulua samplaava EDM-aikakauden superhitti.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 22
+          }
+        },
+        {
+          "id": "bilehitit_400",
+          "value": 400,
+          "artist": "JVG",
+          "title": "Ikuinen vappu",
+          "year": 2019,
+          "hint": "Keväinen suomirap-hitti, jossa ei koskaan mennä töihin.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 23
+          }
+        },
+        {
+          "id": "bilehitit_500",
+          "value": 500,
+          "artist": "Käärijä",
+          "title": "Cha Cha Cha",
+          "year": 2023,
+          "hint": "Vihreä bolero, pina colada ja vuoden 2023 euroviisuhurmos.",
+          "daily_double": false,
+          "audio": {
+            "type": "demo",
+            "src": "",
+            "start_sec": 0,
+            "end_sec": 30,
+            "demo_pattern": 24
+          }
+        }
+      ]
+    }
+  ]
+}
