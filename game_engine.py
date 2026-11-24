@@ -1,4 +1,4 @@
-"""Thread-safe Biisi-Jeopardy game engine, state machine, persistence, and SSE pub-sub."""
+"""Thread-safe Jeoparty game engine, state machine, persistence, and SSE pub-sub."""
 
 from __future__ import annotations
 

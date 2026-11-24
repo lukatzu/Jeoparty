@@ -1,11 +1,11 @@
 /**
- * Biisi-Jeopardy — Tiimin painike (/play)
+ * Jeoparty — Tiimin painike (/play)
  */
 (function () {
     'use strict';
 
-    const STORAGE_KEY = 'biisi_jeopardy_team';
-    let teamColors = (window.BiisiRealtime && window.BiisiRealtime.TEAM_COLORS) || ['#E8C568'];
+    const STORAGE_KEY = 'jeoparty_team';
+    let teamColors = (window.JeopartyRealtime && window.JeopartyRealtime.TEAM_COLORS) || ['#E8C568'];
 
     const ICONS = {
         wait: '<svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>',
@@ -114,8 +114,8 @@
     }
 
     function parseTimestampMs(val) {
-        return window.BiisiRealtime && typeof window.BiisiRealtime.parseServerTimeMs === 'function'
-            ? window.BiisiRealtime.parseServerTimeMs(val)
+        return window.JeopartyRealtime && typeof window.JeopartyRealtime.parseServerTimeMs === 'function'
+            ? window.JeopartyRealtime.parseServerTimeMs(val)
             : null;
     }
 
@@ -139,7 +139,7 @@
     }
 
     async function apiRequest(path, method = 'POST', payload = undefined, { allowRejected = false } = {}) {
-        return window.BiisiRealtime.requestJson(path, method, payload, { allowRejected });
+        return window.JeopartyRealtime.requestJson(path, method, payload, { allowRejected });
     }
 
     function syncJoinSwatches() {
@@ -322,7 +322,7 @@
             els.playFinalTeamName.textContent = myTeam.name;
             els.playFinalScore.textContent = `${myTeam.score} pistettä`;
             els.playFinalSub.textContent = rank === 1
-                ? 'Voititte Biisi-Jeopardyn!'
+                ? 'Voititte Jeopartyn!'
                 : `Sijoitus ${rank} / ${teams.length} tiimistä`;
             return;
         }
@@ -649,8 +649,8 @@
 
         setInterval(updateCountdownBar, 60);
 
-        if (window.BiisiRealtime && typeof window.BiisiRealtime.connect === 'function') {
-            window.BiisiRealtime.connect({
+        if (window.JeopartyRealtime && typeof window.JeopartyRealtime.connect === 'function') {
+            window.JeopartyRealtime.connect({
                 view: 'public',
                 onState: (state, meta) => {
                     updateConnectionDot('connected');
@@ -661,7 +661,7 @@
                 }
             });
         } else {
-            showToast('BiisiRealtime-moduulia ei löydy.', 'error');
+            showToast('JeopartyRealtime-moduulia ei löydy.', 'error');
         }
     }
 

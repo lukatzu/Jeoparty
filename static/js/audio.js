@@ -1,5 +1,5 @@
 /**
- * Biisi-Jeopardy Web Audio API + HTML5 Audio Engine
+ * Jeoparty Web Audio API + HTML5 Audio Engine
  * Handles audio unlocking, synthesized TV game-show SFX, real audio clip playback,
  * deterministic 25-pattern musical demo synthesizer, and live visualizer levels.
  */
@@ -91,7 +91,7 @@
             pendingPlay = false;
             stopEndWatcher();
             if (loadedSrc) {
-                console.warn('BiisiAudio: failed to load audio', loadedSrc);
+                console.warn('JeopartyAudio: failed to load audio', loadedSrc);
             }
         });
 
@@ -133,8 +133,8 @@
         if (!rawSrc || typeof rawSrc !== 'string') return '';
         var s = rawSrc.trim();
         if (!s) return '';
-        if (s.charAt(0) === '/' && global.BiisiRealtime && typeof global.BiisiRealtime.getApiBase === 'function') {
-            var base = global.BiisiRealtime.getApiBase();
+        if (s.charAt(0) === '/' && global.JeopartyRealtime && typeof global.JeopartyRealtime.getApiBase === 'function') {
+            var base = global.JeopartyRealtime.getApiBase();
             if (base) return base + s;
         }
         return s;
@@ -1012,7 +1012,7 @@
         return prevLevels.slice();
     }
 
-    global.BiisiAudio = {
+    global.JeopartyAudio = {
         unlock: unlock,
         isUnlocked: isUnlocked,
         playSfx: playSfx,

@@ -1,5 +1,5 @@
 /**
- * Biisi-Jeopardy Realtime Client
+ * Jeoparty Realtime Client
  * Shared SSE + BroadcastChannel leader-elected state sync & API helpers.
  */
 (function (global) {
@@ -50,8 +50,8 @@
     }
 
     function getApiBase() {
-        if (typeof global.BIISI_API_BASE === 'string' && global.BIISI_API_BASE.trim()) {
-            return normalizeBase(global.BIISI_API_BASE);
+        if (typeof global.JEOPARTY_API_BASE === 'string' && global.JEOPARTY_API_BASE.trim()) {
+            return normalizeBase(global.JEOPARTY_API_BASE);
         }
 
         try {
@@ -66,7 +66,7 @@
             // Ignore URL parsing issues
         }
 
-        var stored = safeStorageGet('biisi_api_base');
+        var stored = safeStorageGet('jeoparty_api_base');
         if (stored && stored.trim()) {
             return normalizeBase(stored);
         }
@@ -171,13 +171,13 @@
         var onStatus = typeof cfg.onStatus === 'function' ? cfg.onStatus : function () {};
 
         var tabId = generateTabId();
-        var channelName = 'biisi-jeopardy-rt-' + view;
-        var leaderKey = 'biisi_rt_leader_' + view;
+        var channelName = 'jeoparty-rt-' + view;
+        var leaderKey = 'jeoparty_rt_leader_' + view;
 
         var supportsBC = typeof global.BroadcastChannel === 'function';
-        var storageWritable = safeStorageSet('__biisi_rt_probe__', '1');
+        var storageWritable = safeStorageSet('__jeoparty_rt_probe__', '1');
         if (storageWritable) {
-            safeStorageRemove('__biisi_rt_probe__');
+            safeStorageRemove('__jeoparty_rt_probe__');
         }
         var useLeaderElection = supportsBC && storageWritable;
 
@@ -657,7 +657,7 @@
         };
     }
 
-    global.BiisiRealtime = {
+    global.JeopartyRealtime = {
         TEAM_COLORS: TEAM_COLORS,
         getApiBase: getApiBase,
         apiFetch: apiFetch,

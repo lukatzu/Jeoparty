@@ -1,5 +1,5 @@
 /**
- * Biisi-Jeopardy TV Showcase Controller
+ * Jeoparty TV Showcase Controller
  * Drives the 4 TV phases (lobby, board, clue, finished), persistent scoreboard,
  * audio unlock flow, 60fps visualizer, clock-synced countdown timer, and SFX dedupe.
  */
@@ -67,8 +67,8 @@
     }
 
     function parseServerTimeMs(val) {
-        return global.BiisiRealtime && typeof global.BiisiRealtime.parseServerTimeMs === 'function'
-            ? global.BiisiRealtime.parseServerTimeMs(val)
+        return global.JeopartyRealtime && typeof global.JeopartyRealtime.parseServerTimeMs === 'function'
+            ? global.JeopartyRealtime.parseServerTimeMs(val)
             : null;
     }
 
@@ -197,9 +197,9 @@
             : (global.location.origin + '/play');
         dom.joinUrl.textContent = playUrl;
 
-        if (dom.joinQrBox && global.BiisiQR && typeof global.BiisiQR.toSvg === 'function') {
+        if (dom.joinQrBox && global.JeopartyQR && typeof global.JeopartyQR.toSvg === 'function') {
             try {
-                dom.joinQrBox.innerHTML = global.BiisiQR.toSvg(playUrl, {
+                dom.joinQrBox.innerHTML = global.JeopartyQR.toSvg(playUrl, {
                     margin: 2,
                     fg: '#0F172A',
                     bg: '#F3F5F9',
@@ -216,7 +216,7 @@
        ====================================================================== */
 
     function updateAudioIndicator() {
-        var ready = global.BiisiAudio && global.BiisiAudio.isUnlocked();
+        var ready = global.JeopartyAudio && global.JeopartyAudio.isUnlocked();
         if (!dom.audioPill) return;
         dom.audioPill.classList.toggle('is-ready', Boolean(ready));
         dom.audioPill.classList.toggle('is-muted', !ready);
@@ -233,14 +233,14 @@
         if (dom.unlockStatus) dom.unlockStatus.textContent = 'Käynnistetään äänimoottoria...';
 
         try {
-            if (global.BiisiAudio) {
-                await global.BiisiAudio.unlock();
-                global.BiisiAudio.playSfx('reveal');
+            if (global.JeopartyAudio) {
+                await global.JeopartyAudio.unlock();
+                global.JeopartyAudio.playSfx('reveal');
             }
             updateAudioIndicator();
 
-            if (global.BiisiRealtime) {
-                await global.BiisiRealtime.apiFetch('/api/tv/ready', {
+            if (global.JeopartyRealtime) {
+                await global.JeopartyRealtime.apiFetch('/api/tv/ready', {
                     method: 'POST',
                     body: JSON.stringify({ ready: true })
                 });
@@ -263,11 +263,11 @@
     }
 
     async function handleHeaderAudioClick() {
-        if (!global.BiisiAudio) return;
-        await global.BiisiAudio.unlock();
+        if (!global.JeopartyAudio) return;
+        await global.JeopartyAudio.unlock();
         updateAudioIndicator();
-        if (global.BiisiRealtime) {
-            global.BiisiRealtime.apiFetch('/api/tv/ready', {
+        if (global.JeopartyRealtime) {
+            global.JeopartyRealtime.apiFetch('/api/tv/ready', {
                 method: 'POST',
                 body: JSON.stringify({ ready: true })
             });
@@ -330,7 +330,7 @@
         }
         if (dom.headerBoardTitle) {
             var title = (state.board_title || '').trim();
-            if (title && title.toLowerCase() !== 'biisi-jeopardy') {
+            if (title && title.toLowerCase() !== 'jeoparty') {
                 dom.headerBoardTitle.textContent = title;
                 dom.headerBoardTitle.classList.remove('hidden');
             } else {
@@ -342,7 +342,7 @@
 
     function renderLobby(state) {
         if (dom.lobbyTitle) {
-            dom.lobbyTitle.textContent = (state.board_title && state.board_title.trim()) || 'BIISI-JEOPARDY';
+            dom.lobbyTitle.textContent = (state.board_title && state.board_title.trim()) || 'JEOPARTY';
         }
         if (dom.lobbySubtitle) {
             dom.lobbySubtitle.textContent =
@@ -682,15 +682,15 @@
         if (remMs > 0 && (displaySec === 3 || displaySec === 2 || displaySec === 1)) {
             if (!countdownTracker.firedTicks[displaySec]) {
                 countdownTracker.firedTicks[displaySec] = true;
-                if (global.BiisiAudio) {
-                    global.BiisiAudio.playSfx('tick');
+                if (global.JeopartyAudio) {
+                    global.JeopartyAudio.playSfx('tick');
                 }
             }
         } else if (remMs <= 0 && !countdownTracker.firedTimeout) {
             countdownTracker.firedTimeout = true;
             lastTimeoutSfx = { clueId: clue.clue_id || null, at: Date.now() };
-            if (global.BiisiAudio) {
-                global.BiisiAudio.playSfx('timeout');
+            if (global.JeopartyAudio) {
+                global.JeopartyAudio.playSfx('timeout');
             }
         }
     }
@@ -852,8 +852,8 @@
             }
         }
 
-        if (global.BiisiAudio && evt.type) {
-            global.BiisiAudio.playSfx(evt.type);
+        if (global.JeopartyAudio && evt.type) {
+            global.JeopartyAudio.playSfx(evt.type);
         }
     }
 
@@ -899,8 +899,8 @@
 
         // Audio & SFX synchronization
         handleSfxEvent(state, isInitialSnapshot);
-        if (global.BiisiAudio) {
-            global.BiisiAudio.syncAudioState(state.audio_state || null);
+        if (global.JeopartyAudio) {
+            global.JeopartyAudio.syncAudioState(state.audio_state || null);
         }
     }
 
@@ -917,8 +917,8 @@
         }
         var st = currentState.active_clue.status;
         if (st === 'ready' || st === 'playing' || st === 'awaiting_resume') {
-            if (global.BiisiAudio && vizBars.length > 0) {
-                var levels = global.BiisiAudio.getVisualizerLevels(vizBars.length);
+            if (global.JeopartyAudio && vizBars.length > 0) {
+                var levels = global.JeopartyAudio.getVisualizerLevels(vizBars.length);
                 for (var i = 0; i < vizBars.length; i++) {
                     vizBars[i].style.transform = 'scaleY(' + levels[i].toFixed(3) + ')';
                 }
@@ -966,8 +966,8 @@
         document.addEventListener('fullscreenchange', updateFullscreenUi);
         document.addEventListener('keydown', handleKeyDown);
 
-        if (global.BiisiRealtime && typeof global.BiisiRealtime.connect === 'function') {
-            global.BiisiRealtime.connect({
+        if (global.JeopartyRealtime && typeof global.JeopartyRealtime.connect === 'function') {
+            global.JeopartyRealtime.connect({
                 view: 'public',
                 onState: renderState,
                 onStatus: updateSyncStatus

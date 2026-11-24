@@ -1,4 +1,4 @@
-# Biisi-Jeopardy
+# Jeoparty
 
 Interaktiivinen, TV-ohjelman henkeen viimeistelty musiikkitietovisa lähiverkkoon. Peli toimii kevyellä Python Flask -palvelimella ja synkronoi pelitilanteen reaaliaikaisesti (`SSE` + `BroadcastChannel` + HTTP-varayhteys) kolmen roolin välillä: yhteisen **TV-näytön**, **juontajan ohjauspaneelin** ja **pelaajien puhelinpainikkeiden** kesken.
 
@@ -38,7 +38,7 @@ Varmista, että koneella on asennettuna **Python 3.10+**.
 
 ```bash
 # 1. Kloonaa projekti tai siirry projektikansioon
-cd biisi-jeopardy
+cd jeoparty
 
 # 2. Asenna riippuvuudet (Flask)
 pip install -r requirements.txt
@@ -117,7 +117,7 @@ Kaikki paikalliset äänitiedostot (`.wav`, `.mp3`, `.ogg`, `.m4a`, `.flac`, `.a
 ## Projektin rakenne ja testaus
 
 ```text
-biisi-jeopardy/
+jeoparty/
 ├── app.py               # Flask-palvelin, reitit, SSE-stream ja REST-rajapinnat
 ├── board_loader.py      # Lautamallit, musiikkigeneraattori ja skeemavalidointi
 ├── game_engine.py       # Säieturvallinen pelimoottori, kappaleskanneri ja tilakone

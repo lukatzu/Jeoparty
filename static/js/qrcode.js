@@ -1,5 +1,5 @@
 /**
- * Biisi-Jeopardy — Offline ISO/IEC 18004 QR Code SVG Generator
+ * Jeoparty — Offline ISO/IEC 18004 QR Code SVG Generator
  * Zero external dependencies. Byte mode (UTF-8), Error Correction Level M (V1-V8).
  */
 (function (global) {
@@ -501,7 +501,7 @@
         );
     }
 
-    global.BiisiQR = {
+    global.JeopartyQR = {
         encodeMatrix: encodeMatrix,
         toSvg: toSvg
     };

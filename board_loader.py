@@ -1,4 +1,4 @@
-"""Board JSON loader and schema validator for Biisi-Jeopardy."""
+"""Board JSON loader and schema validator for Jeoparty."""
 
 from __future__ import annotations
 
@@ -122,15 +122,15 @@ def _normalize_clue(raw_clue: Any, cat_id: str, seen_clue_ids: set[str], idx: in
 
 
 def validate_board_data(data: Any) -> dict[str, Any]:
-    """Validate and normalize an in-memory Biisi-Jeopardy board dictionary."""
+    """Validate and normalize an in-memory Jeoparty board dictionary."""
     if not isinstance(data, dict):
         raise ValueError("Pelilaudan juurielementin tulee olla JSON-objekti.")
 
-    raw_title = data.get("title", "BIISI-JEOPARDY")
+    raw_title = data.get("title", "JEOPARTY")
     if raw_title is None:
-        title = "BIISI-JEOPARDY"
+        title = "JEOPARTY"
     elif isinstance(raw_title, str):
-        title = raw_title.strip() or "BIISI-JEOPARDY"
+        title = raw_title.strip() or "JEOPARTY"
     else:
         raise ValueError("Kentän 'title' tulee olla merkkijono.")
 
@@ -290,7 +290,7 @@ def build_default_starter_board() -> dict[str, Any]:
 
     return validate_board_data(
         {
-            "title": "BIISI-JEOPARDY",
+            "title": "JEOPARTY",
             "subtitle": "Lisää omia kappaleita music/-kansioon ja muokkaa lautaa!",
             "categories": categories,
         }
@@ -305,7 +305,7 @@ def _slugify_id(raw: str, fallback: str) -> str:
 
 def build_board_from_scanned_files(
     files: list[dict[str, Any]],
-    title: str = "BIISI-JEOPARDY",
+    title: str = "JEOPARTY",
 ) -> dict[str, Any]:
     """Generate a valid normalized board from scanned music/ files, or demo board if empty."""
     if not files:
@@ -412,7 +412,7 @@ def build_board_from_scanned_files(
 
 
 def load_board(board_path: Path) -> dict[str, Any]:
-    """Load, validate, and normalize a Biisi-Jeopardy board JSON file."""
+    """Load, validate, and normalize a Jeoparty board JSON file."""
     path = Path(board_path)
     try:
         raw_text = path.read_text(encoding="utf-8")

@@ -1,4 +1,4 @@
-"""Flask application factory, page routes, SSE streaming, and REST API for Biisi-Jeopardy."""
+"""Flask application factory, page routes, SSE streaming, and REST API for Jeoparty."""
 
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def create_app(
     board_path: Path | str | None = None,
     state_path: Path | str | None = None,
 ) -> Flask:
-    """Create and configure the Biisi-Jeopardy Flask application."""
+    """Create and configure the Jeoparty Flask application."""
     resolved_board = Path(board_path) if board_path is not None else BASE_DIR / "data" / "board.json"
     resolved_state = Path(state_path) if state_path is not None else BASE_DIR / "data" / "state.json"
 
@@ -415,7 +415,7 @@ if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.config["PORT"] = port
     lan_ip = get_lan_ip()
-    print("\n=== BIISI-JEOPARDY KÄYNNISSÄ ===")
+    print("\n=== JEOPARTY KÄYNNISSÄ ===")
     print(f"Aloitussivu (LAN): http://{lan_ip}:{port}/")
     print(f"TV-näyttö:         http://{lan_ip}:{port}/tv")
     print(f"Juontaja:          http://{lan_ip}:{port}/host")

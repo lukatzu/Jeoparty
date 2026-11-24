@@ -1,4 +1,4 @@
-"""Comprehensive unit & integration test suite for Biisi-Jeopardy."""
+"""Comprehensive unit & integration test suite for Jeoparty."""
 
 from __future__ import annotations
 
@@ -65,13 +65,13 @@ def _make_sample_board(
             }
         )
     return {
-        "title": "TESTI-JEOPARDY",
+        "title": "TESTI-JEOPARTY",
         "subtitle": "Automaattitestaus",
         "categories": categories,
     }
 
 
-class BiisiJeopardyTestBase(unittest.TestCase):
+class JeopartyTestBase(unittest.TestCase):
     """Base fixture creating isolated temporary board and state files per test."""
 
     def setUp(self) -> None:
@@ -97,12 +97,12 @@ class BiisiJeopardyTestBase(unittest.TestCase):
         return app, app.test_client()
 
 
-class TestBoardLoader(BiisiJeopardyTestBase):
+class TestBoardLoader(JeopartyTestBase):
     """1. Board loading, sorting, Daily Doubles, dynamic sizing, and schema validation."""
 
     def test_default_board_5x5_with_two_daily_doubles(self) -> None:
         starter = build_default_starter_board()
-        self.assertEqual(starter["title"], "BIISI-JEOPARDY")
+        self.assertEqual(starter["title"], "JEOPARTY")
         self.assertEqual(starter["max_clue_value"], 500)
         self.assertEqual(len(starter["categories"]), 5)
         starter_dds = [c["id"] for cat in starter["categories"] for c in cat["clues"] if c["daily_double"]]
@@ -112,7 +112,7 @@ class TestBoardLoader(BiisiJeopardyTestBase):
             return
 
         board = load_board(DEFAULT_BOARD_PATH)
-        self.assertEqual(board["title"], "BIISI-JEOPARDY")
+        self.assertEqual(board["title"], "JEOPARTY")
         self.assertEqual(board["max_clue_value"], 500)
         self.assertEqual(len(board["categories"]), 5)
 
@@ -266,7 +266,7 @@ class TestBoardLoader(BiisiJeopardyTestBase):
             load_board(self.tmp_path / "missing.json")
 
 
-class TestAntiSpoiler(BiisiJeopardyTestBase):
+class TestAntiSpoiler(JeopartyTestBase):
     """2. Anti-spoiler guarantees for /api/state and /api/stream across public vs host views."""
 
     SECRET_STRINGS = [
@@ -365,7 +365,7 @@ class TestAntiSpoiler(BiisiJeopardyTestBase):
         self.assertIn("bassokitarariffi", rev["hint"])
 
 
-class TestTeamsAndControl(BiisiJeopardyTestBase):
+class TestTeamsAndControl(JeopartyTestBase):
     """3. Team registration, duplicates, reconnect, PATCH edit, board control, DELETE."""
 
     def test_team_lifecycle_and_api(self) -> None:
@@ -475,7 +475,7 @@ class TestTeamsAndControl(BiisiJeopardyTestBase):
         self.assertEqual([t["rank"] for t in fin["teams"]], [1, 1])
 
 
-class TestBuzzerConcurrencyAndScoring(BiisiJeopardyTestBase):
+class TestBuzzerConcurrencyAndScoring(JeopartyTestBase):
     """4-7. Buzzer race condition, full/wrong/half scoring, steals, and lockouts."""
 
     def test_concurrent_buzzer_race_8_threads(self) -> None:
@@ -648,7 +648,7 @@ class TestBuzzerConcurrencyAndScoring(BiisiJeopardyTestBase):
         self.assertEqual(next(t["score"] for t in rev_pub["teams"] if t["id"] == t1["id"]), 450)
 
 
-class TestDailyDoublePersistenceAndReset(BiisiJeopardyTestBase):
+class TestDailyDoublePersistenceAndReset(JeopartyTestBase):
     """8-10. Daily Double, Persistence across restarts, Reset, and Reload Board."""
 
     def test_daily_double_bounds_blocking_timer_and_judgments(self) -> None:
@@ -812,7 +812,7 @@ class TestDailyDoublePersistenceAndReset(BiisiJeopardyTestBase):
         self.assertEqual(st_reloaded["categories"][0]["clues"][0]["artist"], "Updated Artist")
 
 
-class TestAudioStreaming(BiisiJeopardyTestBase):
+class TestAudioStreaming(JeopartyTestBase):
     """11. Spoiler-free local WAV audio streaming, Range requests, path traversal, and action tracking."""
 
     def test_audio_streaming_gate_range_traversal_and_actions(self) -> None:
@@ -917,7 +917,7 @@ class TestAudioStreaming(BiisiJeopardyTestBase):
         trav_resp.close()
 
 
-class TestBoardEditorAndAudioScanner(BiisiJeopardyTestBase):
+class TestBoardEditorAndAudioScanner(JeopartyTestBase):
     """12. In-browser board editor API, local audio folder scanner, and metadata parsing."""
 
     def test_audio_scanner_and_board_config_persistence(self) -> None:
@@ -1005,7 +1005,7 @@ class TestBoardEditorAndAudioScanner(BiisiJeopardyTestBase):
         self.assertTrue(first_src.startswith("music/"))
 
 
-class TestUiChecklistAndSecurity(BiisiJeopardyTestBase):
+class TestUiChecklistAndSecurity(JeopartyTestBase):
     """12. Pre-launch security headers, semantic HTML, script hygiene, and JS/DOM ID integrity."""
 
     def test_security_headers_semantic_html_and_dom_ids(self) -> None:

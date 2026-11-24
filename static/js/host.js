@@ -1,10 +1,10 @@
 /**
- * Biisi-Jeopardy — Juontajan ohjauspaneeli (/host)
+ * Jeoparty — Juontajan ohjauspaneeli (/host)
  */
 (function () {
     'use strict';
 
-    let teamColors = (window.BiisiRealtime && window.BiisiRealtime.TEAM_COLORS) || ['#E8C568'];
+    let teamColors = (window.JeopartyRealtime && window.JeopartyRealtime.TEAM_COLORS) || ['#E8C568'];
 
     const STATUS_LABELS = {
         daily_double_wager: 'Tuplapotti: Panos',
@@ -204,8 +204,8 @@
     }
 
     function parseTimestampMs(val) {
-        return window.BiisiRealtime && typeof window.BiisiRealtime.parseServerTimeMs === 'function'
-            ? window.BiisiRealtime.parseServerTimeMs(val)
+        return window.JeopartyRealtime && typeof window.JeopartyRealtime.parseServerTimeMs === 'function'
+            ? window.JeopartyRealtime.parseServerTimeMs(val)
             : null;
     }
 
@@ -219,7 +219,7 @@
     }
 
     async function apiRequest(path, method = 'POST', payload = undefined, { applyResponseState = true } = {}) {
-        const result = await window.BiisiRealtime.requestJson(path, method, payload);
+        const result = await window.JeopartyRealtime.requestJson(path, method, payload);
         if (applyResponseState && result?.state) {
             applyState(result.state);
         }
@@ -350,7 +350,7 @@
         const totalClues = categories.reduce((sum, cat) => sum + (cat.clues?.length || 0), 0);
         const teams = state.teams || [];
 
-        els.lobbyBoardTitle.textContent = state.board_title || 'Biisi-Jeopardy';
+        els.lobbyBoardTitle.textContent = state.board_title || 'Jeoparty';
         els.lobbyBoardSubtitle.textContent = state.board_subtitle || 'Tarkista TV-äänet ja tiimit ennen pelilaudan avaamista.';
         els.lobbyTeamCount.textContent = `${teams.length} ${teams.length === 1 ? 'tiimi' : 'tiimiä'}`;
         els.lobbyAudioReady.textContent = state.tv_audio_ready ? 'Valmiina (/tv päällä)' : 'Aktivoi /tv-ruudulla!';
@@ -1070,7 +1070,7 @@
             editorSelectedCatIdx = 0;
             editorSelectedClueIdx = 0;
 
-            els.editorBoardTitleInput.value = editorDraftBoard.title || 'BIISI-JEOPARDY';
+            els.editorBoardTitleInput.value = editorDraftBoard.title || 'JEOPARTY';
             els.editorBoardSubtitleInput.value = editorDraftBoard.subtitle || '';
             renderEditorGrid();
             populateEditorInspector();
@@ -1321,8 +1321,8 @@
                 color: selectedNewColor
             }, { applyResponseState: false }));
             if (res) {
-                if (window.BiisiRealtime && typeof window.BiisiRealtime.refresh === 'function') {
-                    window.BiisiRealtime.refresh();
+                if (window.JeopartyRealtime && typeof window.JeopartyRealtime.refresh === 'function') {
+                    window.JeopartyRealtime.refresh();
                 }
                 els.newTeamNameInput.value = '';
                 // Advance default swatch to next unused color for convenience
@@ -1433,7 +1433,7 @@
                 editorAudioFiles = data.files || [];
                 editorSelectedCatIdx = 0;
                 editorSelectedClueIdx = 0;
-                els.editorBoardTitleInput.value = editorDraftBoard.title || 'BIISI-JEOPARDY';
+                els.editorBoardTitleInput.value = editorDraftBoard.title || 'JEOPARTY';
                 els.editorBoardSubtitleInput.value = editorDraftBoard.subtitle || '';
                 renderEditorGrid();
                 populateEditorInspector();
@@ -1679,7 +1679,7 @@
             const catIds = new Set();
             const clueIds = new Set();
             const cleanBoard = {
-                title: (editorDraftBoard.title || '').trim() || 'BIISI-JEOPARDY',
+                title: (editorDraftBoard.title || '').trim() || 'JEOPARTY',
                 subtitle: (editorDraftBoard.subtitle || '').trim(),
                 categories: editorDraftBoard.categories.map((cat, cIdx) => {
                     const catName = (cat.name || '').trim() || `Kategoria ${cIdx + 1}`;
@@ -1730,8 +1730,8 @@
             updateHostAudioProgress();
         }, 100);
 
-        if (window.BiisiRealtime && typeof window.BiisiRealtime.connect === 'function') {
-            window.BiisiRealtime.connect({
+        if (window.JeopartyRealtime && typeof window.JeopartyRealtime.connect === 'function') {
+            window.JeopartyRealtime.connect({
                 view: 'host',
                 onState: (state, meta) => {
                     updateConnectionStatus('connected');
@@ -1742,7 +1742,7 @@
                 }
             });
         } else {
-            showToast('BiisiRealtime-moduulia ei löydy (/static/js/realtime.js).', 'error');
+            showToast('JeopartyRealtime-moduulia ei löydy (/static/js/realtime.js).', 'error');
         }
     }
 

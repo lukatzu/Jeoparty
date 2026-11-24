@@ -1,5 +1,5 @@
 /**
- * Biisi-Jeopardy — Aloitusnäkymän kopiointitoiminto (/)
+ * Jeoparty — Aloitusnäkymän kopiointitoiminto (/)
  */
 (function () {
     'use strict';
@@ -12,10 +12,10 @@
     const qrBoxEl = document.getElementById('launcherQrBox');
     if (!copyBtn || !urlEl || !labelEl || !iconDefault || !iconDone) return;
 
-    if (qrBoxEl && window.BiisiQR && typeof window.BiisiQR.toSvg === 'function') {
+    if (qrBoxEl && window.JeopartyQR && typeof window.JeopartyQR.toSvg === 'function') {
         const playUrl = urlEl.textContent.trim();
         try {
-            qrBoxEl.innerHTML = window.BiisiQR.toSvg(playUrl, {
+            qrBoxEl.innerHTML = window.JeopartyQR.toSvg(playUrl, {
                 margin: 2,
                 fg: '#0F172A',
                 bg: '#F3F5F9',
