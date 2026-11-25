@@ -922,6 +922,58 @@ class TestAudioStreaming(JeopartyTestBase):
         self.assertEqual(trav_resp.status_code, 404)
         trav_resp.close()
 
+    def test_moved_audio_file_fallback_ambiguity_and_traversal_safety(self) -> None:
+        media_root = self.tmp_path / "moved_media"
+        folder_a = media_root / "music" / "FolderA"
+        folder_b = media_root / "music" / "FolderB"
+        folder_c = media_root / "music" / "FolderC"
+        folder_a.mkdir(parents=True)
+        folder_b.mkdir(parents=True)
+        folder_c.mkdir(parents=True)
+
+        # Create a tiny valid CBR MP3 and move it from FolderA -> FolderB while board still points to FolderA
+        frame = bytes([0xFF, 0xFB, 0x90, 0x00]) + (b"\x00" * (417 - 4))
+        moved_file = folder_b / "Moved - Track.mp3"
+        moved_file.write_bytes(frame * 50)
+
+        board_data = _make_sample_board(1, 1)
+        board_data["categories"][0]["clues"][0]["audio"] = {
+            "type": "file",
+            "src": "music/FolderA/Moved - Track.mp3",
+            "start_sec": 0,
+            "end_sec": None,
+        }
+        moved_board = self.tmp_path / "moved_board.json"
+        moved_board.write_text(json.dumps(board_data), encoding="utf-8")
+        engine = GameEngine(moved_board, self.tmp_path / "moved_state.json", media_dir=media_root)
+
+        # Resolves moved file for preview, duration probe, and active clue playback
+        resolved_preview = engine.resolve_preview_audio_path("music/FolderA/Moved - Track.mp3", media_root)
+        self.assertEqual(resolved_preview, moved_file.resolve())
+
+        dur = engine._resolve_clue_duration_locked(board_data["categories"][0]["clues"][0]["audio"])
+        self.assertIsNotNone(dur)
+        self.assertGreater(dur, 1.0)
+
+        engine.set_phase("board")
+        engine.select_clue("cat0_100")
+        resolved_clue = engine.resolve_clue_audio_path("cat0_100", media_root)
+        self.assertEqual(resolved_clue, moved_file.resolve())
+        st = engine.get_state("host")
+        self.assertIsNotNone(st["audio_state"]["duration_sec"])
+
+        # Ambiguous duplicates across two subfolders must fail rather than guessing
+        (folder_b / "Dup.mp3").write_bytes(frame * 10)
+        (folder_c / "Dup.mp3").write_bytes(frame * 10)
+        with self.assertRaises(FileNotFoundError):
+            engine.resolve_preview_audio_path("music/FolderA/Dup.mp3", media_root)
+
+        # Path traversal must raise ValueError and never fall back to music/ search
+        with self.assertRaises(ValueError):
+            engine.resolve_preview_audio_path("../Moved - Track.mp3", media_root)
+        with self.assertRaises(ValueError):
+            engine.resolve_preview_audio_path("music/../../Moved - Track.mp3", media_root)
+
 
 class TestBoardEditorAndAudioScanner(JeopartyTestBase):
     """12. In-browser board editor API, local audio folder scanner, and metadata parsing."""
@@ -1281,6 +1333,30 @@ class TestMediaDownloaderAndMp3(JeopartyTestBase):
             self.assertIsNotNone(final_job)
             self.assertEqual(final_job["status"], "done")
             self.assertEqual(final_job["succeeded"], 2)
+
+            # Moving downloaded track to another subfolder updates index and reuses it
+            src_mp3 = isolated_root / t1["path"]
+            moved_dir = isolated_root / "music" / "UusiKansio"
+            moved_dir.mkdir(parents=True, exist_ok=True)
+            moved_mp3 = moved_dir / src_mp3.name
+            src_mp3.replace(moved_mp3)
+
+            dl_moved = client.post(
+                "/api/host/media/download",
+                json={"url": "https://www.youtube.com/watch?v=vid_001", "category_name": "Suomirock"},
+            )
+            self.assertEqual(dl_moved.status_code, 200)
+            reused_track = dl_moved.get_json()["track"]
+            self.assertTrue(reused_track["reused"])
+            self.assertEqual(reused_track["path"], f"music/UusiKansio/{src_mp3.name}")
+            self.assertEqual(reused_track["folder"], "UusiKansio")
+
+            pl_after_move = client.post(
+                "/api/host/media/playlist-inspect",
+                json={"url": "https://www.youtube.com/playlist?list=PLTEST123"},
+            ).get_json()
+            self.assertTrue(pl_after_move["items"][0]["already_downloaded"])
+            self.assertEqual(pl_after_move["items"][0]["existing_path"], f"music/UusiKansio/{src_mp3.name}")
 
 
 if __name__ == "__main__":

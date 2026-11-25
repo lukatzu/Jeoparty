@@ -658,7 +658,12 @@ class GameEngine:
 
     @staticmethod
     def _resolve_audio_candidate(base_dir: Path, raw_src: str) -> Path:
-        """Resolve a relative audio path against base_dir or base_dir/music safely."""
+        """Resolve a relative audio path against base_dir or base_dir/music safely.
+
+        Falls back to searching subfolders under base_dir/music by filename if the
+        exact stored path no longer exists (e.g. after a track is moved between
+        category folders), provided the match is unique.
+        """
         resolved_base = Path(base_dir).resolve()
         rel_path = raw_src.strip().lstrip("/")
         search_paths = [resolved_base / rel_path]
@@ -671,6 +676,38 @@ class GameEngine:
                 raise ValueError("Virheellinen äänipolku.")
             if candidate.suffix.lower() in ALLOWED_AUDIO_EXTENSIONS and candidate.is_file():
                 return candidate
+
+        target_name = Path(rel_path.replace("\\", "/")).name
+        music_dir = (resolved_base / "music").resolve()
+        if (
+            target_name
+            and target_name not in (".", "..")
+            and Path(target_name).suffix.lower() in ALLOWED_AUDIO_EXTENSIONS
+            and music_dir.is_relative_to(resolved_base)
+            and music_dir.is_dir()
+        ):
+            target_cf = target_name.casefold()
+            matches: list[Path] = []
+            for current_root, dir_names, file_names in os.walk(music_dir):
+                dir_names[:] = sorted(
+                    d for d in dir_names
+                    if not d.startswith(".") and d.lower() not in EXCLUDED_SCAN_DIRS
+                )
+                root_path = Path(current_root)
+                for fname in sorted(file_names):
+                    if fname.casefold() != target_cf:
+                        continue
+                    candidate = (root_path / fname).resolve()
+                    if candidate.is_relative_to(music_dir) and candidate.is_file():
+                        matches.append(candidate)
+
+            if len(matches) == 1:
+                return matches[0]
+            if len(matches) > 1:
+                exact = [m for m in matches if m.name == target_name]
+                if len(exact) == 1:
+                    return exact[0]
+
         raise FileNotFoundError("Äänitiedostoa ei löytynyt levyltä.")
 
     def _get_cached_duration(self, file_path: Path) -> float | None:

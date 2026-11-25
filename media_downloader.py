@@ -332,9 +332,9 @@ class MediaDownloader:
             existing_entry = idx_snapshot.get(f"{extractor}:{vid}") or idx_snapshot.get(f"youtube:{vid}")
             existing_path: str | None = None
             if isinstance(existing_entry, dict) and existing_entry.get("path"):
-                candidate = (self._media_dir / str(existing_entry["path"])).resolve()
-                if candidate.is_relative_to(self._music_dir) and candidate.is_file():
-                    existing_path = str(existing_entry["path"])
+                found = self._resolve_indexed_file(str(existing_entry["path"]))
+                if found is not None:
+                    existing_path = found.relative_to(self._media_dir).as_posix()
 
             items.append(
                 {
@@ -418,9 +418,12 @@ class MediaDownloader:
         with self._lock:
             if index_key and index_key in self._index:
                 existing = self._index[index_key]
-                existing_file = (self._media_dir / str(existing.get("path") or "")).resolve()
-                if existing_file.is_relative_to(self._music_dir) and existing_file.is_file():
+                existing_file = self._resolve_indexed_file(str(existing.get("path") or ""))
+                if existing_file is not None:
                     rel = existing_file.relative_to(self._media_dir).as_posix()
+                    if existing.get("path") != rel:
+                        existing["path"] = rel
+                        self._save_index_locked()
                     return {
                         "path": rel,
                         "filename": existing_file.name,
@@ -629,6 +632,41 @@ class MediaDownloader:
                 job["status"] = "error"
             else:
                 job["status"] = "done"
+
+    def _resolve_indexed_file(self, raw_rel_path: str) -> Path | None:
+        """Resolve an indexed MP3 path under music/, falling back by filename if moved."""
+        clean = (raw_rel_path or "").strip().lstrip("/\\")
+        if not clean:
+            return None
+        candidate = (self._media_dir / clean).resolve()
+        if not candidate.is_relative_to(self._music_dir):
+            return None
+        if candidate.is_file():
+            return candidate
+
+        target_name = Path(clean.replace("\\", "/")).name
+        if not target_name or target_name in (".", "..") or not self._music_dir.is_dir():
+            return None
+
+        target_cf = target_name.casefold()
+        matches: list[Path] = []
+        for current_root, dir_names, file_names in os.walk(self._music_dir):
+            dir_names[:] = sorted(d for d in dir_names if not d.startswith("."))
+            root_path = Path(current_root)
+            for fname in sorted(file_names):
+                if fname.casefold() != target_cf:
+                    continue
+                resolved = (root_path / fname).resolve()
+                if resolved.is_relative_to(self._music_dir) and resolved.is_file():
+                    matches.append(resolved)
+
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            exact = [m for m in matches if m.name == target_name]
+            if len(exact) == 1:
+                return exact[0]
+        return None
 
     def _cleanup_temp_files(self, folder: Path, temp_token: str) -> None:
         prefix = f".tmp_{temp_token}"
