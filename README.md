@@ -71,12 +71,15 @@ Kaikki paikalliset äänitiedostot (`.wav`, `.mp3`, `.ogg`, `.m4a`, `.flac`, `.a
 
 > **Huomio Git-käytöstä:** Projektin `.gitignore` sulkee pois kaikki generoituvat ja paikalliset tiedostot (`data/` eli `data/board.json` ja `data/state.json`, `music/` sekä äänitiedostot `*.wav`, `*.mp3` jne.). Näin Git-varasto sisältää pelkästään sovelluksen lähdekoodin ja tarvittavat kansiot luodaan automaattisesti käynnistyksessä.
 
-### Tapa A: Muokkaa tai luo lauta selaimessa (suositeltu)
+### Tapa A: Hae suoraan YouTubesta tai muokkaa selaimessa (suositeltu)
 
-1. Kopioi omat äänikansiot tai kappaleet kansioon `music/`.
-2. Avaa juontajan paneeli `/host` ja paina yläpalkista **Muokkaa lautaa**.
-3. Paina **Luo lauta musiikkikansiosta** generoidaksesi 5×5-laudan automaattisesti `music/`-kansion kappaleista, tai muokkaa ruutuja yksitellen ja esikuuntele ne omalla laitteellasi.
-4. Paina **Tallenna pelilauta** — muutokset kirjoitetaan tiedostoon `data/board.json` ja päivittyvät heti kaikille laitteille.
+1. Avaa juontajan paneeli `/host` ja paina yläpalkista **Muokkaa lautaa**.
+2. **Yksittäinen kappale netistä (`Hae YouTubesta tai liitä linkki → MP3`):** Kirjoita artistin ja kappaleen nimi (esim. `Arctic Monkeys Do I Wanna Know`) ja paina **Hae**, tai liitä suora YouTube/SoundCloud-linkki ja paina **Lataa MP3**. Kappale muunnetaan automaattisesti 192 kbps MP3-tiedostoksi kansioon `music/<Kategoria>/` ja sen artisti, nimi sekä vuosi esitäytetään ruutuun.
+3. **Koko kategoria soittolistasta (`Tuo soittolista`):** Liitä YouTube-soittolistan osoite, valitse kappaleet (tai paina **Arvo 5**) ja tuo niistä suoraan uusi pelikategoria.
+4. Voit myös kopioida omat `.wav`/`.mp3`-kansiosi `music/`-hakemistoon ja luoda 5×5-laudan yhdellä painalluksella (**Luo lauta musiikkikansiosta**).
+5. Paina **Tallenna pelilauta** — muutokset kirjoitetaan tiedostoon `data/board.json` ja päivittyvät heti kaikille laitteille.
+
+> **Latausriippuvuudet:** `pip install -r requirements.txt` asentaa `Flask`:n lisäksi paketit `yt-dlp` ja `imageio-ffmpeg`, jolloin erillistä `ffmpeg`-asennusta ei tarvita. Latauksissa on turvarajana enintään 15 min / kappale ja 25 kappaletta erässä.
 
 ### Tapa B: Muokkaa tiedostoa `data/board.json` käsin
 
@@ -121,7 +124,8 @@ jeoparty/
 ├── app.py               # Flask-palvelin, reitit, SSE-stream ja REST-rajapinnat
 ├── board_loader.py      # Lautamallit, musiikkigeneraattori ja skeemavalidointi
 ├── game_engine.py       # Säieturvallinen pelimoottori, kappaleskanneri ja tilakone
-├── requirements.txt     # Python-riippuvuudet (Flask==3.1.2)
+├── media_downloader.py  # YouTube/web-haku, soittolistaluku ja MP3-lataaja
+├── requirements.txt     # Python-riippuvuudet (Flask, yt-dlp, imageio-ffmpeg)
 ├── static/
 │   ├── css/             # theme.css, tv.css, controls.css
 │   └── js/              # audio.js, host.js, play.js, tv.js, realtime.js, qrcode.js, launcher.js

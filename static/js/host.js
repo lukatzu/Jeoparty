@@ -41,6 +41,9 @@
     let editorSelectedCatIdx = 0;
     let editorSelectedClueIdx = 0;
     let editorPrevSrc = '';
+    let playlistPreviewItems = [];
+    let playlistJobPollTimer = null;
+    let activeBatchJobId = null;
 
     // Cached DOM references
     const els = {
@@ -174,12 +177,35 @@
         editorBoardSubtitleInput: document.getElementById('editorBoardSubtitleInput'),
         editorAddCategoryBtn: document.getElementById('editorAddCategoryBtn'),
         editorAddRowBtn: document.getElementById('editorAddRowBtn'),
+        editorOpenPlaylistImportBtn: document.getElementById('editorOpenPlaylistImportBtn'),
+        editorPlaylistPanel: document.getElementById('editorPlaylistPanel'),
+        playlistUrlInput: document.getElementById('playlistUrlInput'),
+        playlistInspectBtn: document.getElementById('playlistInspectBtn'),
+        closePlaylistPanelBtn: document.getElementById('closePlaylistPanelBtn'),
+        playlistImportStatus: document.getElementById('playlistImportStatus'),
+        playlistPreviewWrap: document.getElementById('playlistPreviewWrap'),
+        playlistCategoryNameInput: document.getElementById('playlistCategoryNameInput'),
+        playlistTargetModeSelect: document.getElementById('playlistTargetModeSelect'),
+        playlistSelectFirst5Btn: document.getElementById('playlistSelectFirst5Btn'),
+        playlistRandom5Btn: document.getElementById('playlistRandom5Btn'),
+        playlistClearSelBtn: document.getElementById('playlistClearSelBtn'),
+        playlistItemsList: document.getElementById('playlistItemsList'),
+        playlistProgressWrap: document.getElementById('playlistProgressWrap'),
+        playlistProgressFill: document.getElementById('playlistProgressFill'),
+        playlistProgressText: document.getElementById('playlistProgressText'),
+        playlistStartDownloadBtn: document.getElementById('playlistStartDownloadBtn'),
+        playlistCancelDownloadBtn: document.getElementById('playlistCancelDownloadBtn'),
         editorGridContainer: document.getElementById('editorGridContainer'),
         editorClueForm: document.getElementById('editorClueForm'),
         editorSelectedClueLabel: document.getElementById('editorSelectedClueLabel'),
         editorDeleteClueBtn: document.getElementById('editorDeleteClueBtn'),
         editorClueAudioFileSelect: document.getElementById('editorClueAudioFileSelect'),
         editorAutofillMetaBtn: document.getElementById('editorAutofillMetaBtn'),
+        editorWebQueryInput: document.getElementById('editorWebQueryInput'),
+        editorWebSearchBtn: document.getElementById('editorWebSearchBtn'),
+        editorWebDownloadBtn: document.getElementById('editorWebDownloadBtn'),
+        editorWebFetchStatus: document.getElementById('editorWebFetchStatus'),
+        editorWebResultsList: document.getElementById('editorWebResultsList'),
         editorClueValueInput: document.getElementById('editorClueValueInput'),
         editorClueDdCheckbox: document.getElementById('editorClueDdCheckbox'),
         editorClueArtistInput: document.getElementById('editorClueArtistInput'),
@@ -1062,6 +1088,222 @@
         updateEditorPreviewPlayer(clue);
     }
 
+    function setWebFetchStatus(message, variant = '') {
+        if (!els.editorWebFetchStatus) return;
+        if (!message) {
+            els.editorWebFetchStatus.className = 'editor-web-status hidden';
+            els.editorWebFetchStatus.textContent = '';
+            return;
+        }
+        els.editorWebFetchStatus.textContent = message;
+        els.editorWebFetchStatus.className = `editor-web-status ${variant === 'err' ? 'is-err' : (variant === 'ok' ? 'is-ok' : '')}`;
+    }
+
+    function setPlaylistStatus(message, variant = '') {
+        if (!els.playlistImportStatus) return;
+        if (!message) {
+            els.playlistImportStatus.className = 'editor-web-status hidden';
+            els.playlistImportStatus.textContent = '';
+            return;
+        }
+        els.playlistImportStatus.textContent = message;
+        els.playlistImportStatus.className = `editor-web-status ${variant === 'err' ? 'is-err' : (variant === 'ok' ? 'is-ok' : '')}`;
+    }
+
+    function stopPlaylistPoll() {
+        if (playlistJobPollTimer) {
+            clearInterval(playlistJobPollTimer);
+            playlistJobPollTimer = null;
+        }
+    }
+
+    function applyDownloadedTrackToSelectedClue(track, updatedFiles) {
+        if (Array.isArray(updatedFiles)) {
+            editorAudioFiles = updatedFiles;
+        }
+        const { clue } = getSelectedEditorClue();
+        if (!clue || !track) return;
+
+        clue.audio = {
+            type: 'file',
+            src: track.path,
+            start_sec: 0,
+            end_sec: null
+        };
+        if (track.artist) clue.artist = track.artist;
+        if (track.title) clue.title = track.title;
+        if (track.year != null && Number.isFinite(Number(track.year))) {
+            clue.year = parseInt(track.year, 10);
+        }
+
+        renderEditorGrid();
+        populateEditorInspector();
+        showToast(
+            track.reused
+                ? `Käytettiin olemassa olevaa MP3-tiedostoa: ${track.filename}`
+                : `Ladattiin MP3: ${track.filename}`,
+            'success'
+        );
+    }
+
+    async function downloadWebTrackToSelectedClue(url) {
+        const cleanedUrl = String(url || '').trim();
+        if (!cleanedUrl) {
+            showToast('Syötä tai valitse ensin kelvollinen osoite.', 'error');
+            return;
+        }
+        const { cat } = getSelectedEditorClue();
+        const categoryName = (cat?.name || '').trim() || 'Ladatut';
+        setWebFetchStatus('Ladataan ja muunnetaan MP3:ksi...');
+        if (els.editorWebSearchBtn) els.editorWebSearchBtn.disabled = true;
+        if (els.editorWebDownloadBtn) els.editorWebDownloadBtn.disabled = true;
+        try {
+            const data = await apiRequest(
+                '/api/host/media/download',
+                'POST',
+                { url: cleanedUrl, category_name: categoryName },
+                { applyResponseState: false }
+            );
+            applyDownloadedTrackToSelectedClue(data.track, data.files);
+            setWebFetchStatus(`Valmis: ${data.track.filename}`, 'ok');
+            if (els.editorWebResultsList) {
+                els.editorWebResultsList.classList.add('hidden');
+            }
+        } catch (err) {
+            setWebFetchStatus(err.message || 'Lataus epäonnistui.', 'err');
+            showToast(err.message || 'MP3-lataus epäonnistui.', 'error');
+        } finally {
+            if (els.editorWebSearchBtn) els.editorWebSearchBtn.disabled = false;
+            if (els.editorWebDownloadBtn) els.editorWebDownloadBtn.disabled = false;
+        }
+    }
+
+    async function searchWebTracks(query) {
+        const q = String(query || '').trim();
+        if (!q) {
+            showToast('Kirjoita ensin hakusana (esim. artisti ja kappale).', 'info');
+            return;
+        }
+        setWebFetchStatus('Haetaan YouTubesta...');
+        if (els.editorWebResultsList) {
+            els.editorWebResultsList.classList.add('hidden');
+            els.editorWebResultsList.innerHTML = '';
+        }
+        if (els.editorWebSearchBtn) els.editorWebSearchBtn.disabled = true;
+        try {
+            const data = await apiRequest(
+                `/api/host/media/search?q=${encodeURIComponent(q)}&limit=8`,
+                'GET',
+                undefined,
+                { applyResponseState: false }
+            );
+            const results = data.results || [];
+            if (!results.length) {
+                setWebFetchStatus('Ei hakutuloksia.', 'err');
+                return;
+            }
+            setWebFetchStatus(`Löytyi ${results.length} tulosta — napsauta ladataksesi MP3.`);
+            if (els.editorWebResultsList) {
+                els.editorWebResultsList.innerHTML = results.map((r) => `
+                    <button
+                        type="button"
+                        class="editor-web-result-btn"
+                        data-url="${escapeHtml(r.url)}"
+                        ${r.too_long ? 'disabled title="Yli 15 min videota ei voi ladata"' : ''}
+                    >
+                        <div class="editor-web-result__main">
+                            <span class="editor-web-result__title">${escapeHtml(r.clean_title || r.title)}</span>
+                            <span class="editor-web-result__meta">${escapeHtml(r.artist || r.uploader || '')}</span>
+                        </div>
+                        <span class="editor-web-result__dur">${r.duration_sec ? escapeHtml(formatTimeMMSS(r.duration_sec)) : '--:--'}</span>
+                    </button>
+                `).join('');
+                els.editorWebResultsList.classList.remove('hidden');
+            }
+        } catch (err) {
+            setWebFetchStatus(err.message || 'Haku epäonnistui.', 'err');
+            showToast(err.message || 'Haku epäonnistui.', 'error');
+        } finally {
+            if (els.editorWebSearchBtn) els.editorWebSearchBtn.disabled = false;
+        }
+    }
+
+    function updatePlaylistStartButtonLabel() {
+        if (!els.playlistStartDownloadBtn || !els.playlistItemsList) return;
+        const checkedCount = els.playlistItemsList.querySelectorAll('input[type="checkbox"]:checked').length;
+        els.playlistStartDownloadBtn.textContent = `Lataa valitut (${checkedCount} MP3)`;
+        els.playlistStartDownloadBtn.disabled = checkedCount === 0 || Boolean(activeBatchJobId);
+    }
+
+    function renderPlaylistItems(selectedIndices) {
+        if (!els.playlistItemsList) return;
+        const selSet = new Set(selectedIndices || []);
+        els.playlistItemsList.innerHTML = playlistPreviewItems.map((item, idx) => {
+            const disabledAttr = item.too_long ? 'disabled' : '';
+            const checkedAttr = (!item.too_long && selSet.has(idx)) ? 'checked' : '';
+            const durTxt = item.duration_sec ? formatTimeMMSS(item.duration_sec) : '--:--';
+            const tagTxt = item.too_long ? ' (>15m)' : (item.already_downloaded ? ' (ladattu)' : '');
+            return `
+                <label class="playlist-item-row">
+                    <span class="playlist-item-row__left">
+                        <input type="checkbox" data-pl-idx="${idx}" ${checkedAttr} ${disabledAttr}>
+                        <span class="playlist-item-row__title">${escapeHtml(`${item.artist} — ${item.clean_title}`)}</span>
+                    </span>
+                    <span class="playlist-item-row__right">${escapeHtml(durTxt + tagTxt)}</span>
+                </label>
+            `;
+        }).join('');
+        updatePlaylistStartButtonLabel();
+    }
+
+    function selectFirstNPlaylistItems(count) {
+        const picked = [];
+        for (let i = 0; i < playlistPreviewItems.length && picked.length < count; i += 1) {
+            if (!playlistPreviewItems[i].too_long) picked.push(i);
+        }
+        renderPlaylistItems(picked);
+    }
+
+    function applyBatchResultsToBoard(job, updatedFiles) {
+        if (Array.isArray(updatedFiles)) {
+            editorAudioFiles = updatedFiles;
+        }
+        const results = job?.results || [];
+        if (!editorDraftBoard || !results.length) return;
+
+        const clues = results.map((track, idx) => ({
+            id: `${makeSlugId(job.category_name || 'kat', 'pl')}_${Date.now().toString(36)}_${idx}`,
+            value: (idx + 1) * 100,
+            artist: track.artist || 'Tuntematon artisti',
+            title: track.title || track.filename || 'Kappale',
+            year: track.year != null ? track.year : null,
+            hint: '',
+            daily_double: false,
+            audio: {
+                type: 'file',
+                src: track.path,
+                start_sec: 0,
+                end_sec: null
+            }
+        }));
+
+        if (job.target_mode === 'current' && editorDraftBoard.categories[editorSelectedCatIdx]) {
+            editorDraftBoard.categories[editorSelectedCatIdx].clues = clues;
+            editorSelectedClueIdx = 0;
+        } else {
+            editorDraftBoard.categories.push({
+                id: '',
+                name: job.category_name || 'Ladatut',
+                clues
+            });
+            editorSelectedCatIdx = editorDraftBoard.categories.length - 1;
+            editorSelectedClueIdx = 0;
+        }
+
+        renderEditorGrid();
+        populateEditorInspector();
+    }
+
     function openBoardEditor() {
         runAction(async () => {
             const data = await apiRequest('/api/host/board-config', 'GET', undefined, { applyResponseState: false });
@@ -1070,6 +1312,11 @@
             editorSelectedCatIdx = 0;
             editorSelectedClueIdx = 0;
 
+            setWebFetchStatus('');
+            setPlaylistStatus('');
+            if (els.editorWebResultsList) els.editorWebResultsList.classList.add('hidden');
+            if (els.editorPlaylistPanel) els.editorPlaylistPanel.classList.add('hidden');
+            if (els.playlistPreviewWrap) els.playlistPreviewWrap.classList.add('hidden');
             els.editorBoardTitleInput.value = editorDraftBoard.title || 'JEOPARTY';
             els.editorBoardSubtitleInput.value = editorDraftBoard.subtitle || '';
             renderEditorGrid();
@@ -1079,6 +1326,7 @@
     }
 
     function closeBoardEditor() {
+        stopPlaylistPoll();
         if (els.editorPreviewAudio) {
             els.editorPreviewAudio.pause();
         }
@@ -1611,6 +1859,181 @@
             els.editorClueArtistInput.value = clue.artist;
             els.editorClueTitleInput.value = clue.title;
             renderEditorGrid();
+        });
+
+        // Web / YouTube single-track search & download
+        els.editorWebSearchBtn?.addEventListener('click', () => {
+            searchWebTracks(els.editorWebQueryInput?.value || '');
+        });
+
+        els.editorWebDownloadBtn?.addEventListener('click', () => {
+            const raw = (els.editorWebQueryInput?.value || '').trim();
+            if (/^https?:\/\//i.test(raw)) {
+                downloadWebTrackToSelectedClue(raw);
+            } else {
+                searchWebTracks(raw);
+            }
+        });
+
+        els.editorWebQueryInput?.addEventListener('keydown', (ev) => {
+            if (ev.key !== 'Enter') return;
+            ev.preventDefault();
+            const raw = els.editorWebQueryInput.value.trim();
+            if (/^https?:\/\//i.test(raw)) {
+                downloadWebTrackToSelectedClue(raw);
+            } else {
+                searchWebTracks(raw);
+            }
+        });
+
+        els.editorWebResultsList?.addEventListener('click', (ev) => {
+            const btn = ev.target.closest('.editor-web-result-btn');
+            if (!btn || btn.disabled) return;
+            downloadWebTrackToSelectedClue(btn.dataset.url || '');
+        });
+
+        // Playlist importer events
+        els.editorOpenPlaylistImportBtn?.addEventListener('click', () => {
+            const willShow = els.editorPlaylistPanel?.classList.contains('hidden');
+            els.editorPlaylistPanel?.classList.toggle('hidden', !willShow);
+            if (willShow) {
+                els.playlistUrlInput?.focus();
+            }
+        });
+
+        els.closePlaylistPanelBtn?.addEventListener('click', () => {
+            els.editorPlaylistPanel?.classList.add('hidden');
+        });
+
+        els.playlistInspectBtn?.addEventListener('click', async () => {
+            const url = (els.playlistUrlInput?.value || '').trim();
+            if (!url) {
+                showToast('Liitä ensin soittolistan osoite.', 'info');
+                return;
+            }
+            setPlaylistStatus('Luetaan soittolistaa...');
+            els.playlistPreviewWrap?.classList.add('hidden');
+            if (els.playlistInspectBtn) els.playlistInspectBtn.disabled = true;
+            try {
+                const data = await apiRequest(
+                    '/api/host/media/playlist-inspect',
+                    'POST',
+                    { url },
+                    { applyResponseState: false }
+                );
+                playlistPreviewItems = data.items || [];
+                if (els.playlistCategoryNameInput) {
+                    els.playlistCategoryNameInput.value = data.playlist_title || 'YouTube-lista';
+                }
+                selectFirstNPlaylistItems(5);
+                els.playlistPreviewWrap?.classList.remove('hidden');
+                setPlaylistStatus(`Löytyi ${playlistPreviewItems.length} kappaletta (valitse enintään 25).`, 'ok');
+            } catch (err) {
+                setPlaylistStatus(err.message || 'Soittolistan luku epäonnistui.', 'err');
+                showToast(err.message || 'Soittolistan luku epäonnistui.', 'error');
+            } finally {
+                if (els.playlistInspectBtn) els.playlistInspectBtn.disabled = false;
+            }
+        });
+
+        els.playlistItemsList?.addEventListener('change', updatePlaylistStartButtonLabel);
+        els.playlistSelectFirst5Btn?.addEventListener('click', () => selectFirstNPlaylistItems(5));
+        els.playlistRandom5Btn?.addEventListener('click', () => {
+            const validIndices = playlistPreviewItems
+                .map((item, idx) => (item.too_long ? -1 : idx))
+                .filter((idx) => idx >= 0);
+            for (let i = validIndices.length - 1; i > 0; i -= 1) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const tmp = validIndices[i];
+                validIndices[i] = validIndices[j];
+                validIndices[j] = tmp;
+            }
+            renderPlaylistItems(validIndices.slice(0, 5));
+        });
+        els.playlistClearSelBtn?.addEventListener('click', () => renderPlaylistItems([]));
+
+        els.playlistStartDownloadBtn?.addEventListener('click', async () => {
+            if (activeBatchJobId || !els.playlistItemsList) return;
+            const checkedBoxes = Array.from(els.playlistItemsList.querySelectorAll('input[type="checkbox"]:checked'));
+            const items = checkedBoxes.map((cb) => {
+                const idx = parseInt(cb.dataset.plIdx, 10);
+                const item = playlistPreviewItems[idx];
+                return item ? { url: item.url, title: `${item.artist} — ${item.clean_title}` } : null;
+            }).filter(Boolean);
+            if (!items.length) {
+                showToast('Valitse vähintään yksi kappale.', 'info');
+                return;
+            }
+            if (items.length > 25) {
+                showToast('Enintään 25 kappaletta erässä.', 'error');
+                return;
+            }
+
+            const categoryName = (els.playlistCategoryNameInput?.value || '').trim() || 'Ladatut';
+            const targetMode = els.playlistTargetModeSelect?.value || 'new';
+
+            try {
+                const startResp = await apiRequest(
+                    '/api/host/media/batch-download',
+                    'POST',
+                    { items, category_name: categoryName, target_mode: targetMode },
+                    { applyResponseState: false }
+                );
+                const job = startResp.job;
+                activeBatchJobId = job.id;
+                updatePlaylistStartButtonLabel();
+                els.playlistProgressWrap?.classList.remove('hidden');
+                els.playlistCancelDownloadBtn?.classList.remove('hidden');
+                if (els.playlistProgressFill) els.playlistProgressFill.style.width = '4%';
+                if (els.playlistProgressText) {
+                    els.playlistProgressText.textContent = `0 / ${job.total}: ${job.current_title || ''}`;
+                }
+
+                stopPlaylistPoll();
+                playlistJobPollTimer = setInterval(async () => {
+                    if (!activeBatchJobId) {
+                        stopPlaylistPoll();
+                        return;
+                    }
+                    try {
+                        const poll = await apiRequest(
+                            `/api/host/media/jobs/${encodeURIComponent(activeBatchJobId)}`,
+                            'GET',
+                            undefined,
+                            { applyResponseState: false }
+                        );
+                        const curJob = poll.job;
+                        const pct = curJob.total ? Math.round((curJob.completed / curJob.total) * 100) : 0;
+                        if (els.playlistProgressFill) els.playlistProgressFill.style.width = `${Math.max(4, pct)}%`;
+                        if (els.playlistProgressText) {
+                            els.playlistProgressText.textContent = `${curJob.completed} / ${curJob.total} (${curJob.succeeded} onnistui): ${curJob.current_title || ''}`;
+                        }
+                        if (curJob.status !== 'running') {
+                            stopPlaylistPoll();
+                            activeBatchJobId = null;
+                            els.playlistCancelDownloadBtn?.classList.add('hidden');
+                            updatePlaylistStartButtonLabel();
+                            applyBatchResultsToBoard(curJob, poll.files);
+                            const errMsg = curJob.failed ? ` (${curJob.failed} epäonnistui)` : '';
+                            setPlaylistStatus(`Valmis: ${curJob.succeeded} kappaletta tuotu${errMsg}.`, curJob.succeeded ? 'ok' : 'err');
+                            showToast(`Soittolista tuotu: ${curJob.succeeded} MP3-kappaletta${errMsg}.`, curJob.succeeded ? 'success' : 'error');
+                            if (!curJob.failed && curJob.status === 'done') {
+                                els.editorPlaylistPanel?.classList.add('hidden');
+                            }
+                        }
+                    } catch (_err) {
+                        // Continue polling transiently
+                    }
+                }, 600);
+            } catch (err) {
+                showToast(err.message || 'Erälatauksen käynnistys epäonnistui.', 'error');
+            }
+        });
+
+        els.playlistCancelDownloadBtn?.addEventListener('click', async () => {
+            if (!activeBatchJobId) return;
+            await apiRequest(`/api/host/media/jobs/${encodeURIComponent(activeBatchJobId)}/cancel`, 'POST', {}, { applyResponseState: false }).catch(() => {});
+            setPlaylistStatus('Peruutetaan...');
         });
 
         const syncClueField = (fn, { resort = false } = {}) => {

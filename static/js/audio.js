@@ -155,7 +155,7 @@
         compressor.release.value = 0.16;
 
         masterGain = ctx.createGain();
-        masterGain.gain.value = 0.92;
+        masterGain.gain.value = 1.0;
 
         sfxGain = ctx.createGain();
         sfxGain.gain.value = 0.95;
@@ -168,11 +168,11 @@
         analyser.smoothingTimeConstant = 0.78;
         freqData = new Uint8Array(analyser.frequencyBinCount);
 
-        sfxGain.connect(masterGain);
+        sfxGain.connect(compressor);
+        compressor.connect(masterGain);
         musicGain.connect(analyser);
         analyser.connect(masterGain);
-        masterGain.connect(compressor);
-        compressor.connect(ctx.destination);
+        masterGain.connect(ctx.destination);
 
         // Pre-generate short white noise buffer for percussion & shimmer SFX
         var sampleRate = ctx.sampleRate;

@@ -2735,3 +2735,209 @@
         overflow-y: auto;
     }
 }
+
+/* YouTube / Web MP3 Search & Playlist Importer inside Board Editor */
+.editor-web-fetch-box {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border-radius: var(--radius-sm);
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid rgba(232, 197, 104, 0.24);
+}
+
+.editor-web-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.editor-web-row .input-control {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.editor-web-status {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.editor-web-status.is-err {
+    color: var(--red-soft);
+}
+
+.editor-web-status.is-ok {
+    color: var(--green-soft);
+}
+
+.editor-web-results {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 190px;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.editor-web-result-btn {
+    width: 100%;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: rgba(27, 39, 68, 0.85);
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    cursor: pointer;
+    transition: var(--transition-snappy);
+}
+
+.editor-web-result-btn:hover:not(:disabled) {
+    border-color: var(--gold-dim);
+    background: var(--blue-tile-hover);
+}
+
+.editor-web-result-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.editor-web-result__main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.editor-web-result__title {
+    font-size: 0.82rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.editor-web-result__meta {
+    font-size: 0.73rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.editor-web-result__dur {
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    color: var(--gold-bright);
+    flex-shrink: 0;
+}
+
+.editor-playlist-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: rgba(15, 23, 42, 0.75);
+    border: 1px solid rgba(232, 197, 104, 0.32);
+    flex-shrink: 0;
+}
+
+.editor-playlist-panel__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    color: var(--gold-bright);
+    font-size: 0.9rem;
+}
+
+.playlist-preview-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.playlist-toolbar,
+.playlist-actions-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.playlist-items-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 170px;
+    overflow-y: auto;
+    padding: 6px;
+    border-radius: var(--radius-sm);
+    background: rgba(11, 18, 34, 0.7);
+    border: 1px solid var(--border-subtle);
+}
+
+.playlist-item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.playlist-item-row:hover {
+    background: rgba(47, 75, 143, 0.25);
+}
+
+.playlist-item-row__left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.playlist-item-row__title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.playlist-item-row__right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--text-muted);
+}
+
+.playlist-progress-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.playlist-progress-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--blue-deep);
+    overflow: hidden;
+}
+
+.playlist-progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--gold) 0%, var(--green) 100%);
+    transition: width 200ms ease;
+}

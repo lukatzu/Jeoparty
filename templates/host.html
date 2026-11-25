@@ -536,6 +536,50 @@
                 <div class="editor-meta-actions">
                     <button type="button" id="editorAddCategoryBtn" class="btn btn--ghost btn--sm">+ Lisää kategoria</button>
                     <button type="button" id="editorAddRowBtn" class="btn btn--ghost btn--sm">+ Lisää pistetaso</button>
+                    <button type="button" id="editorOpenPlaylistImportBtn" class="btn btn--primary btn--sm">Tuo soittolista</button>
+                </div>
+            </section>
+
+            <section id="editorPlaylistPanel" class="editor-playlist-panel hidden" aria-label="Tuo YouTube-soittolista kategoriaksi">
+                <div class="editor-playlist-panel__head">
+                    <strong>Tuo YouTube- tai verkkosoittolista MP3-kategoriaksi</strong>
+                    <button type="button" id="closePlaylistPanelBtn" class="btn btn--ghost btn--sm">Sulje</button>
+                </div>
+                <div class="editor-web-row">
+                    <input type="url" id="playlistUrlInput" class="input-control" placeholder="https://www.youtube.com/playlist?list=...">
+                    <button type="button" id="playlistInspectBtn" class="btn btn--primary btn--sm">Hae lista</button>
+                </div>
+                <div id="playlistImportStatus" class="editor-web-status hidden"></div>
+                <div id="playlistPreviewWrap" class="playlist-preview-wrap hidden">
+                    <div class="editor-two-col">
+                        <label class="field-group">
+                            <span class="field-label">Kategorian nimi</span>
+                            <input type="text" id="playlistCategoryNameInput" class="input-control" placeholder="Esim. Suomi-hittejä">
+                        </label>
+                        <label class="field-group">
+                            <span class="field-label">Kohdekategoria</span>
+                            <select id="playlistTargetModeSelect" class="input-control">
+                                <option value="new">Luo uusi kategoria</option>
+                                <option value="current">Korvaa valittu kategoria</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="playlist-toolbar">
+                        <button type="button" id="playlistSelectFirst5Btn" class="btn btn--ghost btn--sm">Valitse 5 ensimmäistä</button>
+                        <button type="button" id="playlistRandom5Btn" class="btn btn--ghost btn--sm">Arvo 5</button>
+                        <button type="button" id="playlistClearSelBtn" class="btn btn--ghost btn--sm">Tyhjennä</button>
+                    </div>
+                    <div id="playlistItemsList" class="playlist-items-list"></div>
+                    <div id="playlistProgressWrap" class="playlist-progress-wrap hidden">
+                        <div class="playlist-progress-track">
+                            <div id="playlistProgressFill" class="playlist-progress-fill"></div>
+                        </div>
+                        <span id="playlistProgressText" class="muted-text">Ladataan...</span>
+                    </div>
+                    <div class="playlist-actions-row">
+                        <button type="button" id="playlistStartDownloadBtn" class="btn btn--gold btn--sm">Lataa valitut (MP3)</button>
+                        <button type="button" id="playlistCancelDownloadBtn" class="btn btn--danger-outline btn--sm hidden">Peruuta lataus</button>
+                    </div>
                 </div>
             </section>
 
@@ -560,6 +604,19 @@
                             <button type="button" id="editorAutofillMetaBtn" class="btn btn--ghost btn--sm">
                                 Täytä artisti &amp; kappale tiedostonimestä
                             </button>
+                        </div>
+
+                        <div class="editor-web-fetch-box">
+                            <label class="field-group" for="editorWebQueryInput">
+                                <span class="field-label">Hae YouTubesta tai liitä linkki → MP3</span>
+                                <div class="editor-web-row">
+                                    <input type="text" id="editorWebQueryInput" class="input-control" placeholder="Artisti - Kappale tai https://youtube.com/...">
+                                    <button type="button" id="editorWebSearchBtn" class="btn btn--ghost btn--sm">Hae</button>
+                                    <button type="button" id="editorWebDownloadBtn" class="btn btn--primary btn--sm">Lataa MP3</button>
+                                </div>
+                            </label>
+                            <div id="editorWebFetchStatus" class="editor-web-status hidden"></div>
+                            <div id="editorWebResultsList" class="editor-web-results hidden"></div>
                         </div>
 
                         <div class="editor-two-col">

@@ -11,6 +11,7 @@ import time
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -84,6 +85,7 @@ class JeopartyTestBase(unittest.TestCase):
                 encoding="utf-8",
             )
         self.state_path = self.tmp_path / "state.json"
+        self.dl_index_path = self.tmp_path / "download_index.json"
 
     def tearDown(self) -> None:
         self.tmpdir.cleanup()
@@ -92,7 +94,11 @@ class JeopartyTestBase(unittest.TestCase):
         return GameEngine(board_path or self.board_path, self.state_path)
 
     def make_client(self, board_path: Path | None = None):
-        app = create_app(board_path=board_path or self.board_path, state_path=self.state_path)
+        app = create_app(
+            board_path=board_path or self.board_path,
+            state_path=self.state_path,
+            download_index_path=self.dl_index_path,
+        )
         app.config["TESTING"] = True
         return app, app.test_client()
 
@@ -1053,6 +1059,228 @@ class TestUiChecklistAndSecurity(JeopartyTestBase):
                 js_ids = set(re.findall(r"(?:document\.getElementById|\$)\(['\"]([^'\"]+)['\"]\)", js_src))
                 missing = js_ids - html_ids - dynamic_ids
                 self.assertEqual(missing, set(), f"Missing DOM IDs for {js_filename} in {route}: {missing}")
+
+
+class TestMediaDownloaderAndMp3(JeopartyTestBase):
+    """13. URL validation, YouTube metadata cleanup, MP3 duration probing, and download endpoints."""
+
+    def test_validate_media_url_and_metadata_cleanup(self) -> None:
+        from media_downloader import clean_youtube_metadata, sanitize_segment, validate_media_url
+
+        self.assertEqual(
+            validate_media_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        )
+        for bad_url in [
+            "",
+            "file:///etc/passwd",
+            "ftp://example.com/song.mp3",
+            "http://localhost:5000/test",
+            "http://127.0.0.1:8080/a",
+            "http://192.168.1.10/song",
+            "https://mybox.local/music",
+        ]:
+            with self.subTest(bad_url=bad_url):
+                with self.assertRaises(ValueError):
+                    validate_media_url(bad_url)
+
+        self.assertEqual(sanitize_segment("Rock / Pop: *Hits*.."), "Rock Pop Hits")
+
+        meta1 = clean_youtube_metadata(
+            {
+                "id": "abc123",
+                "title": "Arctic Monkeys - Do I Wanna Know? (Official Video) [4K Remastered]",
+                "uploader": "ArcticMonkeysVEVO",
+                "release_date": "20130619",
+                "duration": 272.4,
+            }
+        )
+        self.assertEqual(meta1["artist"], "Arctic Monkeys")
+        self.assertEqual(meta1["title"], "Do I Wanna Know?")
+        self.assertEqual(meta1["year"], 2013)
+        self.assertEqual(meta1["duration_sec"], 272.4)
+
+        meta2 = clean_youtube_metadata(
+            {
+                "id": "xyz789",
+                "artist": "PMMP",
+                "track": "Rusketusraidat (Live at Tavastia)",
+                "uploader": "PMMP - Topic",
+                "upload_date": "20200501",
+                "duration": 185,
+            }
+        )
+        self.assertEqual(meta2["artist"], "PMMP")
+        self.assertEqual(meta2["title"], "Rusketusraidat")
+        self.assertEqual(meta2["year"], 2020)
+
+    def test_probe_mp3_duration_sec_cbr(self) -> None:
+        from game_engine import _probe_audio_duration_sec
+
+        # Synthesize MPEG-1 Layer III 128 kbps 44100 Hz CBR frames: header 0xFF 0xFB 0x90 0x00 (417 bytes/frame, ~26.12 ms/frame)
+        # 100 frames => 41,700 bytes => ~2.61 s
+        frame_header = bytes([0xFF, 0xFB, 0x90, 0x00])
+        frame = frame_header + (b"\x00" * (417 - 4))
+        id3 = b"ID3\x03\x00\x00\x00\x00\x00\x0a" + (b"\x00" * 10)
+        mp3_path = self.tmp_path / "sample.mp3"
+        mp3_path.write_bytes(id3 + (frame * 100))
+
+        dur = _probe_audio_duration_sec(mp3_path)
+        self.assertIsNotNone(dur)
+        self.assertAlmostEqual(dur, 2.61, delta=0.1)
+
+    def test_search_playlist_download_reuse_duration_limit_and_batch_job(self) -> None:
+        from media_downloader import MediaDownloader
+
+        isolated_root = self.tmp_path / "media_sandbox"
+        isolated_dl = MediaDownloader(isolated_root, index_path=self.dl_index_path)
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def extract_info(self, target, download=False):
+                if target.startswith("ytsearch"):
+                    return {
+                        "entries": [
+                            {
+                                "id": "vid_001",
+                                "url": "https://www.youtube.com/watch?v=vid_001",
+                                "title": "Leevi and the Leavings - Teuvo, maanteiden kuningas (Official Audio)",
+                                "uploader": "Leevi - Topic",
+                                "duration": 248,
+                            },
+                            {
+                                "id": "vid_long",
+                                "url": "https://www.youtube.com/watch?v=vid_long",
+                                "title": "Long Mix",
+                                "duration": 1800,
+                            },
+                        ]
+                    }
+                if "list=" in target:
+                    return {
+                        "title": "Suomirock-klassikot",
+                        "entries": [
+                            {
+                                "id": "vid_001",
+                                "title": "Leevi and the Leavings - Teuvo, maanteiden kuningas",
+                                "duration": 248,
+                            },
+                            {
+                                "id": "vid_002",
+                                "title": "Eppu Normaali - Murheellisten laulujen maa",
+                                "duration": 265,
+                            },
+                        ],
+                    }
+                if "vid_long" in target:
+                    return {"id": "vid_long", "title": "Long Mix", "duration": 1200}
+                if "vid_002" in target:
+                    return {
+                        "id": "vid_002",
+                        "title": "Eppu Normaali - Murheellisten laulujen maa",
+                        "release_year": 1982,
+                        "duration": 265,
+                        "extractor_key": "Youtube",
+                    }
+                return {
+                    "id": "vid_001",
+                    "title": "Leevi and the Leavings - Teuvo, maanteiden kuningas",
+                    "release_year": 1988,
+                    "duration": 248,
+                    "extractor_key": "Youtube",
+                }
+
+            def download(self, urls):
+                outtmpl = self.opts["outtmpl"]
+                mp3_file = Path(outtmpl.replace(".%(ext)s", ".mp3"))
+                mp3_file.write_bytes(bytes([0xFF, 0xFB, 0x90, 0x00]) + b"\x00" * 512)
+
+        fake_mod = type("FakeYtDlpModule", (), {"YoutubeDL": FakeYDL})
+
+        with (
+            mock.patch("media_downloader._import_yt_dlp", return_value=fake_mod),
+            mock.patch("media_downloader.resolve_ffmpeg_location", return_value="ffmpeg"),
+            mock.patch("app.MediaDownloader", return_value=isolated_dl),
+        ):
+            _, client = self.make_client()
+
+            st = client.get("/api/host/media/status").get_json()
+            self.assertTrue(st["ok"])
+            self.assertTrue(st["available"])
+
+            sr = client.get("/api/host/media/search?q=teuvo").get_json()
+            self.assertTrue(sr["ok"])
+            self.assertEqual(len(sr["results"]), 2)
+            self.assertEqual(sr["results"][0]["clean_title"], "Teuvo, maanteiden kuningas")
+            self.assertTrue(sr["results"][1]["too_long"])
+
+            # Single download
+            dl1 = client.post(
+                "/api/host/media/download",
+                json={"url": "https://www.youtube.com/watch?v=vid_001", "category_name": "Suomirock"},
+            )
+            self.assertEqual(dl1.status_code, 200)
+            t1 = dl1.get_json()["track"]
+            self.assertEqual(t1["path"], "music/Suomirock/Leevi and the Leavings - Teuvo, maanteiden kuningas.mp3")
+            self.assertFalse(t1["reused"])
+            self.assertTrue((isolated_root / t1["path"]).is_file())
+
+            # Duplicate download reuses existing MP3 without re-downloading
+            dl2 = client.post(
+                "/api/host/media/download",
+                json={"url": "https://www.youtube.com/watch?v=vid_001", "category_name": "Suomirock"},
+            )
+            self.assertEqual(dl2.status_code, 200)
+            self.assertTrue(dl2.get_json()["track"]["reused"])
+
+            # Exceeding max duration fails cleanly with 400
+            too_long = client.post(
+                "/api/host/media/download",
+                json={"url": "https://www.youtube.com/watch?v=vid_long", "category_name": "Suomirock"},
+            )
+            self.assertEqual(too_long.status_code, 400)
+
+            # Playlist inspect marks vid_001 already downloaded
+            pl = client.post(
+                "/api/host/media/playlist-inspect",
+                json={"url": "https://www.youtube.com/playlist?list=PLTEST123"},
+            ).get_json()
+            self.assertTrue(pl["ok"])
+            self.assertEqual(pl["playlist_title"], "Suomirock-klassikot")
+            self.assertTrue(pl["items"][0]["already_downloaded"])
+            self.assertFalse(pl["items"][1]["already_downloaded"])
+
+            # Batch download job completes
+            batch = client.post(
+                "/api/host/media/batch-download",
+                json={
+                    "category_name": "Suomirock-klassikot",
+                    "target_mode": "new",
+                    "items": [{"url": it["url"], "title": it["title"]} for it in pl["items"]],
+                },
+            )
+            self.assertEqual(batch.status_code, 202)
+            job_id = batch.get_json()["job"]["id"]
+
+            final_job = None
+            for _ in range(40):
+                poll = client.get(f"/api/host/media/jobs/{job_id}").get_json()
+                if poll["job"]["status"] != "running":
+                    final_job = poll["job"]
+                    break
+                time.sleep(0.05)
+
+            self.assertIsNotNone(final_job)
+            self.assertEqual(final_job["status"], "done")
+            self.assertEqual(final_job["succeeded"], 2)
 
 
 if __name__ == "__main__":

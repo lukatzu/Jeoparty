@@ -76,9 +76,99 @@ def _parse_float(value: Any, error_msg: str) -> float:
     return parsed
 
 
+_MP3_SAMPLE_RATES: dict[int, tuple[int, int, int]] = {
+    3: (44100, 48000, 32000),  # MPEG-1
+    2: (22050, 24000, 16000),  # MPEG-2
+    0: (11025, 12000, 8000),   # MPEG-2.5
+}
+_MP3_BITRATES_V1_L3 = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0)
+_MP3_BITRATES_V2_L3 = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0)
+
+
+def _probe_mp3_duration_sec(file_path: Path) -> float | None:
+    """Measure MP3 duration (VBR Xing/VBRI or CBR) using pure Python frame headers."""
+    try:
+        file_size = file_path.stat().st_size
+        with file_path.open("rb") as fh:
+            head = fh.read(65536)
+    except OSError:
+        return None
+
+    if len(head) < 4:
+        return None
+
+    tag_offset = 0
+    if head[:3] == b"ID3" and len(head) >= 10:
+        b6, b7, b8, b9 = head[6], head[7], head[8], head[9]
+        if (b6 | b7 | b8 | b9) < 0x80:
+            tag_size = (b6 << 21) | (b7 << 14) | (b8 << 7) | b9
+            has_footer = bool(head[5] & 0x10)
+            tag_offset = 10 + tag_size + (10 if has_footer else 0)
+            if tag_offset > len(head):
+                try:
+                    with file_path.open("rb") as fh:
+                        fh.seek(tag_offset)
+                        head = fh.read(16384)
+                except OSError:
+                    return None
+                search_start = 0
+            else:
+                search_start = tag_offset
+        else:
+            search_start = 0
+    else:
+        search_start = 0
+
+    scan_end = min(len(head) - 4, search_start + 16384)
+    for idx in range(search_start, scan_end + 1):
+        if head[idx] != 0xFF or (head[idx + 1] & 0xE0) != 0xE0:
+            continue
+        b1, b2, b3 = head[idx + 1], head[idx + 2], head[idx + 3]
+        ver = (b1 >> 3) & 0x03
+        layer = (b1 >> 1) & 0x03
+        bitrate_idx = (b2 >> 4) & 0x0F
+        sr_idx = (b2 >> 2) & 0x03
+        if ver == 1 or layer != 1 or bitrate_idx in (0, 15) or sr_idx == 3:
+            continue
+
+        sample_rate = _MP3_SAMPLE_RATES[ver][sr_idx]
+        bitrate_kbps = _MP3_BITRATES_V1_L3[bitrate_idx] if ver == 3 else _MP3_BITRATES_V2_L3[bitrate_idx]
+        if bitrate_kbps <= 0 or sample_rate <= 0:
+            continue
+
+        samples_per_frame = 1152 if ver == 3 else 576
+        channel_mode = (b3 >> 6) & 0x03
+        is_mono = channel_mode == 3
+        side_info_len = (17 if is_mono else 32) if ver == 3 else (9 if is_mono else 17)
+        xing_pos = idx + 4 + side_info_len
+        if xing_pos + 12 <= len(head) and head[xing_pos : xing_pos + 4] in (b"Xing", b"Info"):
+            flags = int.from_bytes(head[xing_pos + 4 : xing_pos + 8], "big")
+            if flags & 0x01:
+                frames = int.from_bytes(head[xing_pos + 8 : xing_pos + 12], "big")
+                if frames > 0:
+                    return round((frames * samples_per_frame) / float(sample_rate), 2)
+
+        vbri_pos = idx + 36
+        if vbri_pos + 18 <= len(head) and head[vbri_pos : vbri_pos + 4] == b"VBRI":
+            frames = int.from_bytes(head[vbri_pos + 14 : vbri_pos + 18], "big")
+            if frames > 0:
+                return round((frames * samples_per_frame) / float(sample_rate), 2)
+
+        audio_bytes = max(0, file_size - tag_offset)
+        if audio_bytes > 0:
+            return round((audio_bytes * 8.0) / (bitrate_kbps * 1000.0), 2)
+
+    return None
+
+
 def _probe_audio_duration_sec(file_path: Path) -> float | None:
-    """Measure audio file duration in seconds for supported local formats (WAV)."""
-    if file_path.suffix.lower() != ".wav" or not file_path.is_file():
+    """Measure audio file duration in seconds for supported local formats (WAV, MP3)."""
+    if not file_path.is_file():
+        return None
+    suffix = file_path.suffix.lower()
+    if suffix == ".mp3":
+        return _probe_mp3_duration_sec(file_path)
+    if suffix != ".wav":
         return None
     try:
         with wave.open(str(file_path), "rb") as wf:

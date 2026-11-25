@@ -13,6 +13,7 @@ from typing import Any
 from flask import Flask, Response, jsonify, render_template, request, send_file, stream_with_context
 
 from game_engine import GameEngine
+from media_downloader import MediaDownloader
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -76,10 +77,14 @@ def _run_host_mutation(
 def create_app(
     board_path: Path | str | None = None,
     state_path: Path | str | None = None,
+    download_index_path: Path | str | None = None,
 ) -> Flask:
     """Create and configure the Jeoparty Flask application."""
     resolved_board = Path(board_path) if board_path is not None else BASE_DIR / "data" / "board.json"
     resolved_state = Path(state_path) if state_path is not None else BASE_DIR / "data" / "state.json"
+    resolved_download_index = (
+        Path(download_index_path) if download_index_path is not None else BASE_DIR / "data" / "download_index.json"
+    )
 
     app = Flask(
         __name__,
@@ -90,7 +95,9 @@ def create_app(
     app.config["PORT"] = int(os.environ.get("PORT", 5000))
 
     engine = GameEngine(resolved_board, resolved_state, media_dir=BASE_DIR)
+    downloader = MediaDownloader(BASE_DIR, index_path=resolved_download_index)
     app.config["ENGINE"] = engine
+    app.config["DOWNLOADER"] = downloader
 
     @app.after_request
     def _add_response_headers(response: Response) -> Response:
@@ -137,6 +144,10 @@ def create_app(
     @app.get("/play")
     def page_play() -> str:
         return render_template("play.html")
+
+    @app.get("/favicon.ico")
+    def page_favicon() -> tuple[str, int]:
+        return "", 204
 
     # ------------------------------------------------------------------
     # Public & SSE API routes
@@ -404,6 +415,80 @@ def create_app(
                 "files": scanned,
             }
         )
+
+    @app.get("/api/host/media/status")
+    def api_host_media_status() -> Response:
+        return jsonify({"ok": True, **downloader.get_capabilities()})
+
+    @app.get("/api/host/media/search")
+    def api_host_media_search() -> tuple[Response, int]:
+        query = request.args.get("q", "")
+        try:
+            limit = int(request.args.get("limit", 8))
+        except (TypeError, ValueError):
+            limit = 8
+        try:
+            results = downloader.search(query, limit=limit)
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        except RuntimeError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 502
+        return jsonify({"ok": True, "results": results}), 200
+
+    @app.post("/api/host/media/playlist-inspect")
+    def api_host_media_playlist_inspect() -> tuple[Response, int]:
+        data = _json_body()
+        raw_url = str(data.get("url") or "")
+        try:
+            info = downloader.inspect_playlist(raw_url)
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        except RuntimeError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 502
+        return jsonify({"ok": True, **info}), 200
+
+    @app.post("/api/host/media/download")
+    def api_host_media_download() -> tuple[Response, int]:
+        data = _json_body()
+        raw_url = str(data.get("url") or "")
+        category_name = str(data.get("category_name") or "Ladatut")
+        try:
+            track = downloader.download_track(raw_url, category_name=category_name)
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        except RuntimeError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 502
+        files = engine.scan_audio_files(BASE_DIR)
+        return jsonify({"ok": True, "track": track, "files": files}), 200
+
+    @app.post("/api/host/media/batch-download")
+    def api_host_media_batch_download() -> tuple[Response, int]:
+        data = _json_body()
+        items = data.get("items")
+        category_name = str(data.get("category_name") or "Ladatut")
+        target_mode = str(data.get("target_mode") or "new")
+        try:
+            job = downloader.start_batch_job(items=items, category_name=category_name, target_mode=target_mode)
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        return jsonify({"ok": True, "job": job}), 202
+
+    @app.get("/api/host/media/jobs/<job_id>")
+    def api_host_media_job_status(job_id: str) -> tuple[Response, int]:
+        job = downloader.get_job(job_id)
+        if job is None:
+            return jsonify({"ok": False, "error": "Lataustyötä ei löydy."}), 404
+        payload: dict[str, Any] = {"ok": True, "job": job}
+        if job.get("status") != "running":
+            payload["files"] = engine.scan_audio_files(BASE_DIR)
+        return jsonify(payload), 200
+
+    @app.post("/api/host/media/jobs/<job_id>/cancel")
+    def api_host_media_job_cancel(job_id: str) -> tuple[Response, int]:
+        job = downloader.cancel_job(job_id)
+        if job is None:
+            return jsonify({"ok": False, "error": "Lataustyötä ei löydy."}), 404
+        return jsonify({"ok": True, "job": job}), 200
 
     return app
 
