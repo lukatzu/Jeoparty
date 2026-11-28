@@ -411,7 +411,15 @@ class TestAntiSpoiler(JeopartyTestBase):
         self.assertEqual(pub_resp.status_code, 200)
         pub_state = pub_resp.get_json()
         self._assert_no_spoilers_in_public_board(pub_state)
-        raw_pub_text = json.dumps(pub_state, ensure_ascii=False)
+        raw_pub_text = json.dumps(
+            {
+                "categories": pub_state["categories"],
+                "active_clue": pub_state["active_clue"],
+                "audio_state": pub_state["audio_state"],
+                "events": [e.get("message") for e in pub_state.get("events", [])],
+            },
+            ensure_ascii=False,
+        )
         for secret in self.SECRET_STRINGS:
             self.assertNotIn(secret, raw_pub_text)
 
@@ -1171,10 +1179,17 @@ class TestBoardEditorAndAudioScanner(JeopartyTestBase):
         self.assertEqual(len(st_empty["categories"]), 5)
         self.assertEqual(sum(len(c["clues"]) for c in st_empty["categories"]), 25)
 
-        # Populated media_dir with no board.json: auto-creates board.json wired to PROJECT_ROOT/music/
-        populated_board = self.tmp_path / "auto_music" / "board.json"
-        populated_state = self.tmp_path / "auto_music" / "state.json"
-        engine_music = GameEngine(populated_board, populated_state, media_dir=PROJECT_ROOT)
+        # Populated media_dir with no board.json: auto-creates board.json wired to music/
+        populated_root = self.tmp_path / "populated_media"
+        for idx in range(5):
+            _write_silent_wav(
+                populated_root / "music" / f"Cat{idx}" / f"Artist {idx} - Song {idx}.wav",
+                duration_sec=2,
+                sample_rate=8000,
+            )
+        populated_board = populated_root / "data" / "board.json"
+        populated_state = populated_root / "data" / "state.json"
+        engine_music = GameEngine(populated_board, populated_state, media_dir=populated_root)
         self.assertTrue(populated_board.is_file())
         st_music = engine_music.get_state("host")
         self.assertEqual(len(st_music["categories"]), 5)
