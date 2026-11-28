@@ -678,7 +678,7 @@
     };
 
     var listeners = [];
-    var currentLang = 'fi';
+    var currentLang = 'en';
 
     function normalizeLang(raw) {
         var s = String(raw || '').trim().toLowerCase();
@@ -693,7 +693,7 @@
         } catch (_err) {
             // Ignore storage restrictions
         }
-        return 'fi';
+        return 'en';
     }
 
     currentLang = loadInitialLang();

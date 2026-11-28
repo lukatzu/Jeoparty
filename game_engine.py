@@ -240,9 +240,9 @@ class GameEngine:
         self._updated_at: float = time.time()
         self._phase: str = "lobby"
         self._tv_audio_ready: bool = False
-        default_lang = os.environ.get("JEOPARTY_LANG", "fi").strip().lower()
+        default_lang = os.environ.get("JEOPARTY_LANG", "en").strip().lower()
         if default_lang not in VALID_LANGUAGES:
-            default_lang = "fi"
+            default_lang = "en"
         self._settings: dict[str, Any] = {
             "negative_penalty": True,
             "answer_timer_sec": 10,

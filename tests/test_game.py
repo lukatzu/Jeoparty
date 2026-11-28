@@ -864,7 +864,7 @@ class TestDailyDoublePersistenceAndReset(JeopartyTestBase):
 
         self.assertEqual(st["phase"], "board")
         self.assertTrue(st["tv_audio_ready"])
-        self.assertEqual(st["settings"], {"negative_penalty": False, "answer_timer_sec": 17, "language": "fi"})
+        self.assertEqual(st["settings"], {"negative_penalty": False, "answer_timer_sec": 17, "language": "en"})
         self.assertEqual(st["played_clue_ids"], ["am_200"])
         self.assertEqual(st["board_control_team_id"], t2["id"])
         self.assertAlmostEqual(st["audio_state"]["volume"], 0.45, places=2)
@@ -1586,14 +1586,14 @@ class TestSavedBoards(JeopartyTestBase):
     def test_language_setting_sync_validation_and_persistence(self) -> None:
         _, client = self.make_client()
 
-        # Default language is fi
+        # Default language is en
         st0 = client.get("/api/state?view=public").get_json()
-        self.assertEqual(st0["settings"]["language"], "fi")
+        self.assertEqual(st0["settings"]["language"], "en")
 
-        # Switch to English via host settings API
-        resp_en = client.post("/api/host/settings", json={"language": "en"})
-        self.assertEqual(resp_en.status_code, 200)
-        self.assertEqual(resp_en.get_json()["state"]["settings"]["language"], "en")
+        # Switch to Finnish via host settings API
+        resp_fi = client.post("/api/host/settings", json={"language": "fi"})
+        self.assertEqual(resp_fi.status_code, 200)
+        self.assertEqual(resp_fi.get_json()["state"]["settings"]["language"], "fi")
 
         # Invalid language rejected
         resp_bad = client.post("/api/host/settings", json={"language": "sv"})
@@ -1601,7 +1601,7 @@ class TestSavedBoards(JeopartyTestBase):
 
         # Persists across engine restart
         restarted = self.make_engine()
-        self.assertEqual(restarted.get_state("public")["settings"]["language"], "en")
+        self.assertEqual(restarted.get_state("public")["settings"]["language"], "fi")
 
 
 if __name__ == "__main__":
