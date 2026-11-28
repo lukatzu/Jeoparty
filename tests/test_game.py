@@ -1101,6 +1101,21 @@ class TestBoardEditorAndAudioScanner(JeopartyTestBase):
         self.assertEqual(do_i["guessed_title"], "Do I Wanna Know?")
         self.assertGreater(do_i["duration_sec"], 200)
 
+        # Category subfolder must not override "Artist - Title" in the filename
+        cat_track = self.tmp_path / "music" / "2010 Pop" / "Avicii - Wake Me Up.wav"
+        _write_silent_wav(cat_track, duration_sec=5, sample_rate=8000)
+        cat_plain = self.tmp_path / "music" / "Leffat" / "Cornfield Chase.wav"
+        _write_silent_wav(cat_plain, duration_sec=5, sample_rate=8000)
+        rescan = client.get("/api/host/audio-files").get_json()["files"]
+        avicii = next((f for f in rescan if f["filename"] == "Avicii - Wake Me Up.wav"), None)
+        self.assertIsNotNone(avicii)
+        self.assertEqual(avicii["guessed_artist"], "Avicii")
+        self.assertEqual(avicii["guessed_title"], "Wake Me Up")
+        cornfield = next((f for f in rescan if f["filename"] == "Cornfield Chase.wav"), None)
+        self.assertIsNotNone(cornfield)
+        self.assertEqual(cornfield["guessed_artist"], "")
+        self.assertEqual(cornfield["guessed_title"], "Cornfield Chase")
+
         cfg_resp = client.get("/api/host/board-config")
         self.assertEqual(cfg_resp.status_code, 200)
         cfg_data = cfg_resp.get_json()

@@ -195,16 +195,14 @@ def _parse_audio_filename_metadata(folder: str, stem: str) -> tuple[str, str, st
             artist_part, album_part = leaf_folder.split(" - ", 1)
             guessed_artist = artist_part.strip()
             guessed_album = album_part.strip()
-        elif leaf_folder.casefold() not in GENERIC_AUDIO_FOLDERS:
-            guessed_artist = leaf_folder
 
     clean_stem = re.sub(r"^\d+\s*[-._]+\s*", "", stem.strip())
-    if guessed_artist and clean_stem.lower().startswith(f"{guessed_artist.lower()} - "):
+    split_match = re.split(r"\s+[-–—]\s+", clean_stem, maxsplit=1)
+    if len(split_match) == 2 and split_match[0].strip() and split_match[1].strip():
+        guessed_artist = split_match[0].strip()
+        clean_stem = split_match[1].strip()
+    elif guessed_artist and clean_stem.lower().startswith(f"{guessed_artist.lower()} - "):
         clean_stem = clean_stem[len(guessed_artist) + 3 :].strip()
-    elif not guessed_artist and " - " in clean_stem:
-        artist_part, title_part = clean_stem.split(" - ", 1)
-        guessed_artist = artist_part.strip()
-        clean_stem = title_part.strip()
 
     if clean_stem.endswith("_"):
         clean_stem = re.sub(r"_+$", "?", clean_stem)
