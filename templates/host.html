@@ -536,8 +536,21 @@
                 <div class="editor-meta-actions">
                     <button type="button" id="editorAddCategoryBtn" class="btn btn--ghost btn--sm">+ Lisää kategoria</button>
                     <button type="button" id="editorAddRowBtn" class="btn btn--ghost btn--sm">+ Lisää pistetaso</button>
+                    <button type="button" id="editorOpenSavedBoardsBtn" class="btn btn--ghost btn--sm">Tallennetut laudat</button>
                     <button type="button" id="editorOpenPlaylistImportBtn" class="btn btn--primary btn--sm">Tuo soittolista</button>
                 </div>
+            </section>
+
+            <section id="editorSavedBoardsPanel" class="editor-playlist-panel hidden" aria-label="Tallennetut pelilaudat">
+                <div class="editor-playlist-panel__head">
+                    <strong>Tallennetut pelilaudat</strong>
+                    <button type="button" id="closeSavedBoardsPanelBtn" class="btn btn--ghost btn--sm">Sulje</button>
+                </div>
+                <div class="editor-web-row">
+                    <input type="text" id="savedBoardNameInput" class="input-control" maxlength="64" placeholder="Anna tallennukselle nimi (esim. Ysäri-ilta)">
+                    <button type="button" id="saveNamedBoardBtn" class="btn btn--gold btn--sm">Tallenna nimellä</button>
+                </div>
+                <div id="savedBoardsList" class="saved-boards-list"></div>
             </section>
 
             <section id="editorPlaylistPanel" class="editor-playlist-panel hidden" aria-label="Tuo YouTube-soittolista kategoriaksi">

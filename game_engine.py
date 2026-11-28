@@ -220,6 +220,7 @@ class GameEngine:
     def __init__(self, board_path: Path, state_path: Path, media_dir: Path | None = None) -> None:
         """Initialize the game engine, load the board, and restore saved state if present."""
         self._board_path = Path(board_path)
+        self._boards_dir = self._board_path.parent / "boards"
         self._state_path = Path(state_path)
         self._media_dir = Path(media_dir).resolve() if media_dir is not None else Path(__file__).resolve().parent
         (self._media_dir / "music").mkdir(parents=True, exist_ok=True)
@@ -1054,6 +1055,212 @@ class GameEngine:
             self._board = normalized
             self._reconcile_board_locked("LAUTA_TALLENNETTU", "Pelilauta tallennettiin ja päivitettiin.")
             return copy.deepcopy(disk_payload)
+
+    @staticmethod
+    def _slugify_board_id(raw: str) -> str:
+        """Convert an arbitrary board save name into a safe filesystem slug."""
+        cleaned = re.sub(r"[^a-z0-9_-]+", "_", raw.casefold()).strip("_-")
+        return cleaned[:64] or "lauta"
+
+    def _resolve_saved_board_path(self, board_id: str) -> tuple[str, Path]:
+        """Validate a saved board ID and resolve its JSON path safely under self._boards_dir."""
+        if not isinstance(board_id, str):
+            raise ValueError("Virheellinen pelilaudan tunnus.")
+        clean_id = board_id.strip()
+        if not clean_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", clean_id):
+            raise ValueError("Virheellinen pelilaudan tunnus.")
+        boards_root = self._boards_dir.resolve()
+        candidate = (boards_root / f"{clean_id}.json").resolve()
+        if not candidate.is_relative_to(boards_root):
+            raise ValueError("Virheellinen pelilaudan polku.")
+        return clean_id, candidate
+
+    @staticmethod
+    def _read_saved_board_file(path: Path) -> dict[str, Any]:
+        """Read and validate a saved board file (wrapped or plain board JSON)."""
+        raw_text = path.read_text(encoding="utf-8")
+        data = json.loads(raw_text)
+        if not isinstance(data, dict):
+            raise ValueError("Tallennetun pelilaudan muoto on virheellinen.")
+
+        if "board" in data and isinstance(data["board"], dict):
+            board_obj = validate_board_data(data["board"])
+            name = str(data.get("name") or board_obj["title"] or path.stem).strip() or path.stem
+            raw_saved_at = data.get("saved_at")
+            saved_at = float(raw_saved_at) if isinstance(raw_saved_at, (int, float)) else path.stat().st_mtime
+            board_id = str(data.get("id") or path.stem).strip() or path.stem
+        else:
+            board_obj = validate_board_data(data)
+            name = str(board_obj["title"] or path.stem).strip() or path.stem
+            saved_at = path.stat().st_mtime
+            board_id = path.stem
+
+        return {
+            "id": board_id,
+            "name": name,
+            "saved_at": saved_at,
+            "board": board_obj,
+        }
+
+    @staticmethod
+    def _saved_board_meta(record: dict[str, Any]) -> dict[str, Any]:
+        """Build a lightweight summary dict for a saved board record."""
+        board = record["board"]
+        categories = board.get("categories") or []
+        clue_count = sum(len(cat.get("clues") or []) for cat in categories)
+        return {
+            "id": record["id"],
+            "name": record["name"],
+            "title": board.get("title", "JEOPARTY"),
+            "subtitle": board.get("subtitle", ""),
+            "category_count": len(categories),
+            "clue_count": clue_count,
+            "saved_at": record["saved_at"],
+        }
+
+    def list_saved_boards(self) -> list[dict[str, Any]]:
+        """List all valid saved boards in self._boards_dir, newest first."""
+        with self._lock:
+            if not self._boards_dir.is_dir():
+                return []
+            items: list[dict[str, Any]] = []
+            for path in sorted(self._boards_dir.glob("*.json")):
+                if not path.is_file():
+                    continue
+                try:
+                    record = self._read_saved_board_file(path)
+                except (OSError, ValueError, json.JSONDecodeError):
+                    continue
+                record["id"] = path.stem
+                items.append(self._saved_board_meta(record))
+            items.sort(key=lambda item: float(item.get("saved_at") or 0.0), reverse=True)
+            return items
+
+    def save_named_board(
+        self,
+        name: str,
+        raw_board: Any | None = None,
+        board_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Validate and atomically save a named board preset into self._boards_dir."""
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Anna tallennettavalle pelilaudalle nimi.")
+        clean_name = name.strip()[:64]
+
+        with self._lock:
+            if raw_board is not None:
+                normalized = validate_board_data(raw_board)
+            else:
+                normalized = validate_board_data(serialize_board_for_disk(self._board))
+
+            self._boards_dir.mkdir(parents=True, exist_ok=True)
+
+            if board_id is not None and str(board_id).strip():
+                resolved_id, target_path = self._resolve_saved_board_path(str(board_id))
+            else:
+                base_id = self._slugify_board_id(clean_name)
+                resolved_id = base_id
+                suffix = 2
+                while True:
+                    candidate_id, candidate_path = self._resolve_saved_board_path(resolved_id)
+                    if not candidate_path.exists():
+                        resolved_id, target_path = candidate_id, candidate_path
+                        break
+                    try:
+                        existing = self._read_saved_board_file(candidate_path)
+                        if existing["name"].casefold() == clean_name.casefold():
+                            resolved_id, target_path = candidate_id, candidate_path
+                            break
+                    except (OSError, ValueError, json.JSONDecodeError):
+                        pass
+                    resolved_id = f"{base_id[:58]}_{suffix}"
+                    suffix += 1
+
+            saved_at = time.time()
+            disk_board = serialize_board_for_disk(normalized)
+            payload = {
+                "id": resolved_id,
+                "name": clean_name,
+                "saved_at": saved_at,
+                "board": disk_board,
+            }
+
+            temp_path = target_path.with_suffix(".tmp")
+            with temp_path.open("w", encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+                handle.flush()
+            os.replace(temp_path, target_path)
+
+            self._log_event_locked("LAUTA_ARKISTOITU", f"Pelilauta '{clean_name}' tallennettiin kirjastoon.", "info")
+            self._commit_locked()
+            return self._saved_board_meta(
+                {
+                    "id": resolved_id,
+                    "name": clean_name,
+                    "saved_at": saved_at,
+                    "board": normalized,
+                }
+            )
+
+    def get_saved_board(self, board_id: str) -> dict[str, Any]:
+        """Return a saved board's metadata and editable board configuration."""
+        with self._lock:
+            resolved_id, path = self._resolve_saved_board_path(board_id)
+            if not path.is_file():
+                raise FileNotFoundError("Tallennettua pelilautaa ei löytynyt.")
+            record = self._read_saved_board_file(path)
+            return {
+                "id": resolved_id,
+                "name": record["name"],
+                "saved_at": record["saved_at"],
+                "board": copy.deepcopy(serialize_board_for_disk(record["board"])),
+            }
+
+    def load_saved_board(self, board_id: str) -> dict[str, Any]:
+        """Activate a saved board by writing it to board.json and live-reloading."""
+        with self._lock:
+            resolved_id, path = self._resolve_saved_board_path(board_id)
+            if not path.is_file():
+                raise FileNotFoundError("Tallennettua pelilautaa ei löytynyt.")
+            record = self._read_saved_board_file(path)
+            normalized = record["board"]
+            disk_payload = serialize_board_for_disk(normalized)
+
+            self._board_path.parent.mkdir(parents=True, exist_ok=True)
+            temp_path = self._board_path.with_suffix(".tmp")
+            with temp_path.open("w", encoding="utf-8") as handle:
+                json.dump(disk_payload, handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+                handle.flush()
+            os.replace(temp_path, self._board_path)
+
+            self._board = normalized
+            self._reconcile_board_locked(
+                "LAUTA_VAIHDETTU",
+                f"Pelilauta '{record['name']}' ladattiin käyttöön.",
+            )
+            return {
+                "id": resolved_id,
+                "name": record["name"],
+                "saved_at": record["saved_at"],
+                "board": copy.deepcopy(disk_payload),
+            }
+
+    def delete_saved_board(self, board_id: str) -> None:
+        """Delete a saved board from self._boards_dir."""
+        with self._lock:
+            _, path = self._resolve_saved_board_path(board_id)
+            if not path.is_file():
+                raise FileNotFoundError("Tallennettua pelilautaa ei löytynyt.")
+            try:
+                record = self._read_saved_board_file(path)
+                label = record["name"]
+            except (OSError, ValueError, json.JSONDecodeError):
+                label = path.stem
+            path.unlink()
+            self._log_event_locked("LAUTA_POISTETTU", f"Tallennettu pelilauta '{label}' poistettiin.", "info")
+            self._commit_locked()
 
     # ------------------------------------------------------------------
     # State machine mutations

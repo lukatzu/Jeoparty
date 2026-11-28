@@ -38,6 +38,7 @@
 
     let editorDraftBoard = null;
     let editorAudioFiles = [];
+    let editorSavedBoards = [];
     let editorSelectedCatIdx = 0;
     let editorSelectedClueIdx = 0;
     let editorPrevSrc = '';
@@ -177,6 +178,12 @@
         editorBoardSubtitleInput: document.getElementById('editorBoardSubtitleInput'),
         editorAddCategoryBtn: document.getElementById('editorAddCategoryBtn'),
         editorAddRowBtn: document.getElementById('editorAddRowBtn'),
+        editorOpenSavedBoardsBtn: document.getElementById('editorOpenSavedBoardsBtn'),
+        editorSavedBoardsPanel: document.getElementById('editorSavedBoardsPanel'),
+        closeSavedBoardsPanelBtn: document.getElementById('closeSavedBoardsPanelBtn'),
+        savedBoardNameInput: document.getElementById('savedBoardNameInput'),
+        saveNamedBoardBtn: document.getElementById('saveNamedBoardBtn'),
+        savedBoardsList: document.getElementById('savedBoardsList'),
         editorOpenPlaylistImportBtn: document.getElementById('editorOpenPlaylistImportBtn'),
         editorPlaylistPanel: document.getElementById('editorPlaylistPanel'),
         playlistUrlInput: document.getElementById('playlistUrlInput'),
@@ -1304,11 +1311,93 @@
         populateEditorInspector();
     }
 
+    function buildCleanEditorBoard() {
+        if (!editorDraftBoard) return null;
+        const catIds = new Set();
+        const clueIds = new Set();
+        return {
+            title: (editorDraftBoard.title || '').trim() || 'JEOPARTY',
+            subtitle: (editorDraftBoard.subtitle || '').trim(),
+            categories: editorDraftBoard.categories.map((cat, cIdx) => {
+                const catName = (cat.name || '').trim() || `Kategoria ${cIdx + 1}`;
+                const catId = getUniqueId(catIds, cat.id || makeSlugId(catName, `kat_${cIdx + 1}`));
+                return {
+                    id: catId,
+                    name: catName,
+                    clues: (cat.clues || []).map((cl, rIdx) => {
+                        const clueId = getUniqueId(clueIds, cl.id || `${catId}_${cl.value || (rIdx + 1) * 100}`);
+                        return {
+                            ...cl,
+                            id: clueId,
+                            value: Math.max(1, parseInt(cl.value, 10) || 100),
+                            year: (cl.year != null && Number.isFinite(Number(cl.year))) ? parseInt(cl.year, 10) : null
+                        };
+                    })
+                };
+            })
+        };
+    }
+
+    function formatSavedBoardDate(tsSec) {
+        const ms = parseTimestampMs(tsSec);
+        if (ms === null) return '';
+        return new Date(ms).toLocaleString('fi-FI', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    }
+
+    function renderSavedBoardsList() {
+        if (els.editorOpenSavedBoardsBtn) {
+            const count = editorSavedBoards.length;
+            els.editorOpenSavedBoardsBtn.textContent = count > 0 ? `Tallennetut laudat (${count})` : 'Tallennetut laudat';
+        }
+        if (!els.savedBoardsList) return;
+        if (!editorSavedBoards.length) {
+            els.savedBoardsList.innerHTML = '<p class="empty-state">Ei vielä tallennettuja lautoja. Anna nimi yllä ja paina "Tallenna nimellä".</p>';
+            return;
+        }
+        els.savedBoardsList.innerHTML = editorSavedBoards.map((item) => {
+            const dateStr = formatSavedBoardDate(item.saved_at);
+            const metaParts = [
+                `${item.category_count || 0} kat`,
+                `${item.clue_count || 0} laattaa`
+            ];
+            if (dateStr) metaParts.push(dateStr);
+            return `
+                <div class="saved-board-row" data-board-id="${escapeHtml(item.id)}" data-board-name="${escapeHtml(item.name)}">
+                    <div class="saved-board-row__info">
+                        <span class="saved-board-row__name">${escapeHtml(item.name)}</span>
+                        <span class="saved-board-row__meta">${escapeHtml(metaParts.join(' • '))}</span>
+                    </div>
+                    <div class="saved-board-row__actions">
+                        <button type="button" class="btn btn--ghost btn--sm" data-saved-action="edit">Muokkaa</button>
+                        <button type="button" class="btn btn--primary btn--sm" data-saved-action="load">Ota käyttöön</button>
+                        <button type="button" class="btn btn--danger-outline btn--sm" data-saved-action="delete">Poista</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    async function refreshSavedBoardsList() {
+        const data = await apiRequest('/api/host/boards', 'GET', undefined, { applyResponseState: false });
+        editorSavedBoards = Array.isArray(data.boards) ? data.boards : [];
+        renderSavedBoardsList();
+    }
+
     function openBoardEditor() {
         runAction(async () => {
-            const data = await apiRequest('/api/host/board-config', 'GET', undefined, { applyResponseState: false });
+            const [data, savedData] = await Promise.all([
+                apiRequest('/api/host/board-config', 'GET', undefined, { applyResponseState: false }),
+                apiRequest('/api/host/boards', 'GET', undefined, { applyResponseState: false }).catch(() => ({ boards: [] }))
+            ]);
             editorDraftBoard = data.board;
             editorAudioFiles = data.files || [];
+            editorSavedBoards = Array.isArray(savedData.boards) ? savedData.boards : [];
             editorSelectedCatIdx = 0;
             editorSelectedClueIdx = 0;
 
@@ -1316,9 +1405,12 @@
             setPlaylistStatus('');
             if (els.editorWebResultsList) els.editorWebResultsList.classList.add('hidden');
             if (els.editorPlaylistPanel) els.editorPlaylistPanel.classList.add('hidden');
+            if (els.editorSavedBoardsPanel) els.editorSavedBoardsPanel.classList.add('hidden');
             if (els.playlistPreviewWrap) els.playlistPreviewWrap.classList.add('hidden');
             els.editorBoardTitleInput.value = editorDraftBoard.title || 'JEOPARTY';
             els.editorBoardSubtitleInput.value = editorDraftBoard.subtitle || '';
+            if (els.savedBoardNameInput) els.savedBoardNameInput.value = '';
+            renderSavedBoardsList();
             renderEditorGrid();
             populateEditorInspector();
             openModal(els.boardEditorModal);
@@ -1660,9 +1752,13 @@
         });
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
+                if (!els.confirmModal.classList.contains('hidden')) {
+                    pendingConfirmAction = null;
+                    closeModal(els.confirmModal);
+                    return;
+                }
                 closeModal(els.resetModal);
                 closeModal(els.editTeamModal);
-                closeModal(els.confirmModal);
                 if (!els.boardEditorModal.classList.contains('hidden')) {
                     closeBoardEditor();
                 }
@@ -1892,11 +1988,106 @@
             downloadWebTrackToSelectedClue(btn.dataset.url || '');
         });
 
+        // Saved boards library panel events
+        els.editorOpenSavedBoardsBtn?.addEventListener('click', () => {
+            const willShow = els.editorSavedBoardsPanel?.classList.contains('hidden');
+            els.editorSavedBoardsPanel?.classList.toggle('hidden', !willShow);
+            if (willShow) {
+                els.editorPlaylistPanel?.classList.add('hidden');
+                refreshSavedBoardsList().catch(() => {});
+                if (els.savedBoardNameInput && !els.savedBoardNameInput.value.trim()) {
+                    const draftTitle = (editorDraftBoard?.title || '').trim();
+                    if (draftTitle && draftTitle.toUpperCase() !== 'JEOPARTY') {
+                        els.savedBoardNameInput.value = draftTitle;
+                    }
+                }
+                els.savedBoardNameInput?.focus();
+            }
+        });
+
+        els.closeSavedBoardsPanelBtn?.addEventListener('click', () => {
+            els.editorSavedBoardsPanel?.classList.add('hidden');
+        });
+
+        const handleSaveNamedBoard = () => {
+            const name = (els.savedBoardNameInput?.value || '').trim();
+            if (!name) {
+                showToast('Anna tallennukselle nimi.', 'error');
+                els.savedBoardNameInput?.focus();
+                return;
+            }
+            const cleanBoard = buildCleanEditorBoard();
+            if (!cleanBoard) return;
+            runAction(async () => {
+                const res = await apiRequest('/api/host/boards', 'POST', { name, board: cleanBoard });
+                editorSavedBoards = Array.isArray(res.boards) ? res.boards : editorSavedBoards;
+                renderSavedBoardsList();
+                if (els.savedBoardNameInput) els.savedBoardNameInput.value = '';
+            }, `Pelilauta "${name}" tallennettu kirjastoon!`);
+        };
+
+        els.saveNamedBoardBtn?.addEventListener('click', handleSaveNamedBoard);
+        els.savedBoardNameInput?.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+                handleSaveNamedBoard();
+            }
+        });
+
+        els.savedBoardsList?.addEventListener('click', (ev) => {
+            const btn = ev.target.closest('button[data-saved-action]');
+            if (!btn) return;
+            const row = btn.closest('.saved-board-row');
+            const boardId = row?.dataset.boardId;
+            const boardName = row?.dataset.boardName || boardId || '';
+            if (!boardId) return;
+            const action = btn.dataset.savedAction;
+
+            if (action === 'edit') {
+                runAction(async () => {
+                    const res = await apiRequest(`/api/host/boards/${encodeURIComponent(boardId)}`, 'GET', undefined, { applyResponseState: false });
+                    editorDraftBoard = res.saved.board;
+                    editorSelectedCatIdx = 0;
+                    editorSelectedClueIdx = 0;
+                    els.editorBoardTitleInput.value = editorDraftBoard.title || 'JEOPARTY';
+                    els.editorBoardSubtitleInput.value = editorDraftBoard.subtitle || '';
+                    if (els.savedBoardNameInput) els.savedBoardNameInput.value = res.saved.name || boardName;
+                    renderEditorGrid();
+                    populateEditorInspector();
+                }, `Ladattiin "${boardName}" muokkaimeen.`);
+            } else if (action === 'load') {
+                runAction(async () => {
+                    const res = await apiRequest(`/api/host/boards/${encodeURIComponent(boardId)}/load`, 'POST', {});
+                    editorDraftBoard = res.loaded.board;
+                    editorSavedBoards = Array.isArray(res.boards) ? res.boards : editorSavedBoards;
+                    editorSelectedCatIdx = 0;
+                    editorSelectedClueIdx = 0;
+                    els.editorBoardTitleInput.value = editorDraftBoard.title || 'JEOPARTY';
+                    els.editorBoardSubtitleInput.value = editorDraftBoard.subtitle || '';
+                    renderSavedBoardsList();
+                    renderEditorGrid();
+                    populateEditorInspector();
+                }, `Pelilauta "${boardName}" otettu käyttöön!`);
+            } else if (action === 'delete') {
+                openConfirmModal(
+                    'Poista tallennettu lauta',
+                    `Haluatko varmasti poistaa tallennetun pelilaudan "${boardName}"?`,
+                    'Poista lauta',
+                    () => runAction(async () => {
+                        const res = await apiRequest(`/api/host/boards/${encodeURIComponent(boardId)}`, 'DELETE');
+                        editorSavedBoards = Array.isArray(res.boards) ? res.boards : [];
+                        renderSavedBoardsList();
+                    }, `Tallennettu lauta "${boardName}" poistettu.`)
+                );
+            }
+        });
+
         // Playlist importer events
         els.editorOpenPlaylistImportBtn?.addEventListener('click', () => {
             const willShow = els.editorPlaylistPanel?.classList.contains('hidden');
             els.editorPlaylistPanel?.classList.toggle('hidden', !willShow);
             if (willShow) {
+                els.editorSavedBoardsPanel?.classList.add('hidden');
                 els.playlistUrlInput?.focus();
             }
         });
@@ -2097,31 +2288,8 @@
         });
 
         els.saveBoardEditorBtn.addEventListener('click', () => {
-            if (!editorDraftBoard) return;
-            // Ensure unique non-empty category and clue IDs before validation
-            const catIds = new Set();
-            const clueIds = new Set();
-            const cleanBoard = {
-                title: (editorDraftBoard.title || '').trim() || 'JEOPARTY',
-                subtitle: (editorDraftBoard.subtitle || '').trim(),
-                categories: editorDraftBoard.categories.map((cat, cIdx) => {
-                    const catName = (cat.name || '').trim() || `Kategoria ${cIdx + 1}`;
-                    const catId = getUniqueId(catIds, cat.id || makeSlugId(catName, `kat_${cIdx + 1}`));
-                    return {
-                        id: catId,
-                        name: catName,
-                        clues: (cat.clues || []).map((cl, rIdx) => {
-                            const clueId = getUniqueId(clueIds, cl.id || `${catId}_${cl.value || (rIdx + 1) * 100}`);
-                            return {
-                                ...cl,
-                                id: clueId,
-                                value: Math.max(1, parseInt(cl.value, 10) || 100),
-                                year: (cl.year != null && Number.isFinite(Number(cl.year))) ? parseInt(cl.year, 10) : null
-                            };
-                        })
-                    };
-                })
-            };
+            const cleanBoard = buildCleanEditorBoard();
+            if (!cleanBoard) return;
 
             runAction(async () => {
                 await apiRequest('/api/host/board-config', 'POST', { board: cleanBoard });

@@ -405,6 +405,73 @@ def create_app(
         raw_board = data.get("board", data)
         return _run_host_mutation(engine, lambda: {"board": engine.save_board_config(raw_board)})
 
+    @app.get("/api/host/boards")
+    def api_host_list_saved_boards() -> Response:
+        return jsonify({"ok": True, "boards": engine.list_saved_boards()})
+
+    @app.post("/api/host/boards")
+    def api_host_save_named_board() -> tuple[Response, int]:
+        data = _json_body()
+        name = data.get("name", "")
+        raw_board = data.get("board")
+        board_id = data.get("id")
+        return _run_host_mutation(
+            engine,
+            lambda: {
+                "saved": engine.save_named_board(name=name, raw_board=raw_board, board_id=board_id),
+                "boards": engine.list_saved_boards(),
+            },
+        )
+
+    @app.get("/api/host/boards/<board_id>")
+    def api_host_get_saved_board(board_id: str) -> tuple[Response, int]:
+        try:
+            saved = engine.get_saved_board(board_id)
+        except FileNotFoundError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 404
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        return jsonify({"ok": True, "saved": saved}), 200
+
+    @app.post("/api/host/boards/<board_id>/load")
+    def api_host_load_saved_board(board_id: str) -> tuple[Response, int]:
+        try:
+            loaded = engine.load_saved_board(board_id)
+        except FileNotFoundError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 404
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        return (
+            jsonify(
+                {
+                    "ok": True,
+                    "loaded": loaded,
+                    "boards": engine.list_saved_boards(),
+                    "state": engine.get_state("host"),
+                }
+            ),
+            200,
+        )
+
+    @app.delete("/api/host/boards/<board_id>")
+    def api_host_delete_saved_board(board_id: str) -> tuple[Response, int]:
+        try:
+            engine.delete_saved_board(board_id)
+        except FileNotFoundError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 404
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        return (
+            jsonify(
+                {
+                    "ok": True,
+                    "boards": engine.list_saved_boards(),
+                    "state": engine.get_state("host"),
+                }
+            ),
+            200,
+        )
+
     @app.post("/api/host/generate-board")
     def api_host_generate_board() -> Response:
         scanned = engine.scan_audio_files(BASE_DIR)

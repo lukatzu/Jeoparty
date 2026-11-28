@@ -397,6 +397,10 @@
     padding: var(--space-4);
 }
 
+#confirmModal {
+    z-index: 110;
+}
+
 .modal-card {
     width: 100%;
     max-width: 420px;
@@ -2940,4 +2944,59 @@
     border-radius: 999px;
     background: linear-gradient(90deg, var(--gold) 0%, var(--green) 100%);
     transition: width 200ms ease;
+}
+
+/* Saved Boards Library Panel inside Board Editor */
+.saved-boards-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 200px;
+    overflow-y: auto;
+    padding: 6px;
+    border-radius: var(--radius-sm);
+    background: rgba(11, 18, 34, 0.7);
+    border: 1px solid var(--border-subtle);
+}
+
+.saved-board-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: rgba(27, 39, 68, 0.75);
+    border: 1px solid var(--border-subtle);
+}
+
+.saved-board-row__info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 200px;
+}
+
+.saved-board-row__name {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.saved-board-row__meta {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.saved-board-row__actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex-shrink: 0;
 }

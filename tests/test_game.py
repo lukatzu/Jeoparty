@@ -1359,5 +1359,96 @@ class TestMediaDownloaderAndMp3(JeopartyTestBase):
             self.assertEqual(pl_after_move["items"][0]["existing_path"], f"music/UusiKansio/{src_mp3.name}")
 
 
+class TestSavedBoards(JeopartyTestBase):
+    """Multi-board named save/load/list/delete workflow and path safety."""
+
+    def test_save_list_load_overwrite_and_delete_multiple_boards(self) -> None:
+        _, client = self.make_client()
+
+        # Initially empty library
+        empty_resp = client.get("/api/host/boards")
+        self.assertEqual(empty_resp.status_code, 200)
+        self.assertEqual(empty_resp.get_json()["boards"], [])
+
+        # Save active board as first named preset
+        s1 = client.post("/api/host/boards", json={"name": "Perjantai-ilta"})
+        self.assertEqual(s1.status_code, 200)
+        s1_data = s1.get_json()
+        self.assertTrue(s1_data["ok"])
+        self.assertEqual(s1_data["saved"]["name"], "Perjantai-ilta")
+        id1 = s1_data["saved"]["id"]
+
+        # Save a second distinct board payload
+        board_b = _make_sample_board(2, 3)
+        board_b["title"] = "ROCK-SPECIAL"
+        s2 = client.post("/api/host/boards", json={"name": "Rock Special", "board": board_b})
+        self.assertEqual(s2.status_code, 200)
+        s2_data = s2.get_json()
+        self.assertEqual(s2_data["saved"]["name"], "Rock Special")
+        self.assertEqual(s2_data["saved"]["category_count"], 2)
+        self.assertEqual(s2_data["saved"]["clue_count"], 6)
+        id2 = s2_data["saved"]["id"]
+        self.assertNotEqual(id1, id2)
+
+        # List returns both boards
+        listed = client.get("/api/host/boards").get_json()["boards"]
+        self.assertEqual(len(listed), 2)
+        self.assertEqual({b["id"] for b in listed}, {id1, id2})
+
+        # Fetch saved board for editing without changing active game
+        get_b = client.get(f"/api/host/boards/{id2}")
+        self.assertEqual(get_b.status_code, 200)
+        self.assertEqual(get_b.get_json()["saved"]["board"]["title"], "ROCK-SPECIAL")
+        self.assertNotEqual(client.get("/api/state?view=host").get_json()["board_title"], "ROCK-SPECIAL")
+
+        # Load saved board into active game (updates board.json & live state)
+        load_resp = client.post(f"/api/host/boards/{id2}/load", json={})
+        self.assertEqual(load_resp.status_code, 200)
+        load_data = load_resp.get_json()
+        self.assertTrue(load_data["ok"])
+        self.assertEqual(load_data["state"]["board_title"], "ROCK-SPECIAL")
+        self.assertEqual(len(load_data["state"]["categories"]), 2)
+        self.assertEqual(load_board(self.board_path)["title"], "ROCK-SPECIAL")
+
+        # Overwrite existing save with the same name keeps same ID and updates content
+        board_b_v2 = _make_sample_board(3, 2)
+        board_b_v2["title"] = "ROCK-SPECIAL V2"
+        s2_over = client.post("/api/host/boards", json={"name": "rock special", "board": board_b_v2})
+        self.assertEqual(s2_over.status_code, 200)
+        self.assertEqual(s2_over.get_json()["saved"]["id"], id2)
+        self.assertEqual(s2_over.get_json()["saved"]["title"], "ROCK-SPECIAL V2")
+        self.assertEqual(len(s2_over.get_json()["boards"]), 2)
+
+        # Delete saved board
+        del_resp = client.delete(f"/api/host/boards/{id1}")
+        self.assertEqual(del_resp.status_code, 200)
+        remaining = del_resp.get_json()["boards"]
+        self.assertEqual([b["id"] for b in remaining], [id2])
+
+        # Loading deleted or missing board returns 404
+        missing_resp = client.post(f"/api/host/boards/{id1}/load", json={})
+        self.assertEqual(missing_resp.status_code, 404)
+
+    def test_saved_boards_validation_and_path_safety(self) -> None:
+        app, client = self.make_client()
+        engine = app.config["ENGINE"]
+
+        # Empty name rejected
+        bad_name = client.post("/api/host/boards", json={"name": "   "})
+        self.assertEqual(bad_name.status_code, 400)
+
+        # Invalid board_id / path traversal rejected
+        for bad_id in ("..board", "a/b", "foo.json", "bad id!"):
+            with self.assertRaises(ValueError):
+                engine.get_saved_board(bad_id)
+            with self.assertRaises(ValueError):
+                engine.load_saved_board(bad_id)
+            with self.assertRaises(ValueError):
+                engine.delete_saved_board(bad_id)
+
+        bad_api = client.get("/api/host/boards/foo.json")
+        self.assertEqual(bad_api.status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()
