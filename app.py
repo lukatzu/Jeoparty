@@ -78,8 +78,10 @@ def create_app(
     board_path: Path | str | None = None,
     state_path: Path | str | None = None,
     download_index_path: Path | str | None = None,
+    media_dir: Path | str | None = None,
 ) -> Flask:
     """Create and configure the Jeoparty Flask application."""
+    resolved_media_dir = Path(media_dir).resolve() if media_dir is not None else BASE_DIR
     resolved_board = Path(board_path) if board_path is not None else BASE_DIR / "data" / "board.json"
     resolved_state = Path(state_path) if state_path is not None else BASE_DIR / "data" / "state.json"
     resolved_download_index = (
@@ -94,8 +96,8 @@ def create_app(
     app.json.ensure_ascii = False
     app.config["PORT"] = int(os.environ.get("PORT", 5000))
 
-    engine = GameEngine(resolved_board, resolved_state, media_dir=BASE_DIR)
-    downloader = MediaDownloader(BASE_DIR, index_path=resolved_download_index)
+    engine = GameEngine(resolved_board, resolved_state, media_dir=resolved_media_dir)
+    downloader = MediaDownloader(resolved_media_dir, index_path=resolved_download_index)
     app.config["ENGINE"] = engine
     app.config["DOWNLOADER"] = downloader
 
@@ -240,7 +242,7 @@ def create_app(
         try:
             audio_path = engine.resolve_clue_audio_path(
                 clue_id,
-                BASE_DIR,
+                resolved_media_dir,
                 allow_unplayed=allow_unplayed,
             )
         except PermissionError as exc:
@@ -378,13 +380,13 @@ def create_app(
 
     @app.get("/api/host/audio-files")
     def api_host_audio_files() -> Response:
-        return jsonify({"ok": True, "files": engine.scan_audio_files(BASE_DIR)})
+        return jsonify({"ok": True, "files": engine.scan_audio_files(resolved_media_dir)})
 
     @app.get("/api/host/preview-audio")
     def api_host_preview_audio() -> Response | tuple[Response, int]:
         src = request.args.get("src", "")
         try:
-            audio_path = engine.resolve_preview_audio_path(src, BASE_DIR)
+            audio_path = engine.resolve_preview_audio_path(src, resolved_media_dir)
         except (FileNotFoundError, ValueError) as exc:
             return jsonify({"ok": False, "error": str(exc)}), 404
         return send_file(audio_path, conditional=True)
@@ -395,7 +397,7 @@ def create_app(
             {
                 "ok": True,
                 "board": engine.get_board_config(),
-                "files": engine.scan_audio_files(BASE_DIR),
+                "files": engine.scan_audio_files(resolved_media_dir),
             }
         )
 
@@ -474,11 +476,11 @@ def create_app(
 
     @app.post("/api/host/generate-board")
     def api_host_generate_board() -> Response:
-        scanned = engine.scan_audio_files(BASE_DIR)
+        scanned = engine.scan_audio_files(resolved_media_dir)
         return jsonify(
             {
                 "ok": True,
-                "board": engine.generate_board_draft(BASE_DIR, scanned_files=scanned),
+                "board": engine.generate_board_draft(resolved_media_dir, scanned_files=scanned),
                 "files": scanned,
             }
         )
@@ -525,7 +527,7 @@ def create_app(
             return jsonify({"ok": False, "error": str(exc)}), 400
         except RuntimeError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 502
-        files = engine.scan_audio_files(BASE_DIR)
+        files = engine.scan_audio_files(resolved_media_dir)
         return jsonify({"ok": True, "track": track, "files": files}), 200
 
     @app.post("/api/host/media/batch-download")
@@ -547,7 +549,7 @@ def create_app(
             return jsonify({"ok": False, "error": "Lataustyötä ei löydy."}), 404
         payload: dict[str, Any] = {"ok": True, "job": job}
         if job.get("status") != "running":
-            payload["files"] = engine.scan_audio_files(BASE_DIR)
+            payload["files"] = engine.scan_audio_files(resolved_media_dir)
         return jsonify(payload), 200
 
     @app.post("/api/host/media/jobs/<job_id>/cancel")

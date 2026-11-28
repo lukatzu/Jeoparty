@@ -19,7 +19,7 @@ Interaktiivinen, TV-ohjelman henkeen viimeistelty musiikkitietovisa lähiverkkoo
 3. **Juontajan ohjauspaneeli (`/host`)**
    - Avataan juontajan omalle laitteelle (läppäri, tabletti tai puhelin).
    - **Pelilaudan peili & spoilerit:** Näet jokaisen laatan artistin, kappaleen, vuoden ja vihjeen etukäteen.
-   - **Pelilaudan ja kappaleiden muokkain (`Muokkaa lautaa`):** Luo ja muokkaa kategorioita, pistetasoja ja Tuplapotti-laattoja suoraan selaimessa, luo uusi lauta yhdellä klikkauksella (**Luo lauta musiikkikansiosta**), esikuuntele kappale omalla laitteellasi, aseta alkuhetki (`start_sec`) esikuuntelukohdasta ja tallenna muutokset suoraan tiedostoon `data/board.json`.
+   - **Pelilaudan ja kappaleiden muokkain (`Muokkaa lautaa`):** Luo ja muokkaa kategorioita, pistetasoja ja Tuplapotti-laattoja suoraan selaimessa, luo uusi lauta yhdellä klikkauksella (**Luo lauta musiikkikansiosta**), tallenna ja vaihda useita nimettyjä pelilautoja (**Tallennetut laudat** → `data/boards/`), esikuuntele kappale omalla laitteellasi, aseta alkuhetki (`start_sec`) esikuuntelukohdasta ja tallenna muutokset suoraan tiedostoon `data/board.json`.
    - **TV-ääniohjaus, aikajana & pikakelaus:** Käynnistä (`Soita / Jatka`), tauota (`Tauko`), aloita alusta (`Alusta`), pysäytä (`Seis`), hyppää **`-10 s`**, **`+15 s (Kertosäe)`** tai **`+30 s`**, vedä toistokohdan liukusäädintä ja säädä äänenvoimakkuutta etänä.
    - **Tuomarointi & tiimien hallinta:** Tuomitse vastaukset (`OIKEIN`, `PUOLIKAS`, `VÄÄRIN`), hallitse Tuplapotti-panoksia, vaihda pelivuoroa (`Vuoro`) ja muokkaa pisteitä tai asetuksia lennossa.
 
@@ -77,7 +77,8 @@ Kaikki paikalliset äänitiedostot (`.wav`, `.mp3`, `.ogg`, `.m4a`, `.flac`, `.a
 2. **Yksittäinen kappale netistä (`Hae YouTubesta tai liitä linkki → MP3`):** Kirjoita artistin ja kappaleen nimi (esim. `Arctic Monkeys Do I Wanna Know`) ja paina **Hae**, tai liitä suora YouTube/SoundCloud-linkki ja paina **Lataa MP3**. Kappale muunnetaan automaattisesti 192 kbps MP3-tiedostoksi kansioon `music/<Kategoria>/` ja sen artisti, nimi sekä vuosi esitäytetään ruutuun.
 3. **Koko kategoria soittolistasta (`Tuo soittolista`):** Liitä YouTube-soittolistan osoite, valitse kappaleet (tai paina **Arvo 5**) ja tuo niistä suoraan uusi pelikategoria.
 4. Voit myös kopioida omat `.wav`/`.mp3`-kansiosi `music/`-hakemistoon ja luoda 5×5-laudan yhdellä painalluksella (**Luo lauta musiikkikansiosta**).
-5. Paina **Tallenna pelilauta** — muutokset kirjoitetaan tiedostoon `data/board.json` ja päivittyvät heti kaikille laitteille.
+5. **Useamman laudan tallennus (`Tallennetut laudat`):** Anna laudalle nimi ja paina **Tallenna nimellä**, jolloin se arkistoituu kansioon `data/boards/`. Voit myöhemmin ladata minkä tahansa tallennetun laudan muokkaukseen (**Muokkaa**) tai suoraan aktiiviseksi pelilaudaksi (**Ota käyttöön**).
+6. Paina **Tallenna pelilauta** — muutokset kirjoitetaan tiedostoon `data/board.json` ja päivittyvät heti kaikille laitteille.
 
 > **Latausriippuvuudet:** `pip install -r requirements.txt` asentaa `Flask`:n lisäksi paketit `yt-dlp` ja `imageio-ffmpeg`, jolloin erillistä `ffmpeg`-asennusta ei tarvita. Latauksissa on turvarajana enintään 15 min / kappale ja 25 kappaletta erässä.
 

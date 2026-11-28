@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+import wave
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -17,11 +18,115 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+import app as app_mod
 from app import create_app
 from board_loader import build_default_starter_board, load_board
 from game_engine import GameEngine
 
 DEFAULT_BOARD_PATH = PROJECT_ROOT / "data" / "board.json"
+
+
+def _write_silent_wav(path: Path, duration_sec: int = 210, sample_rate: int = 8000) -> None:
+    """Write a compact valid PCM WAV header/file with the given duration in seconds."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    num_frames = duration_sec * sample_rate
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(1)
+        wf.setframerate(sample_rate)
+        # Write 1-second chunks of silence (0x80 for 8-bit unsigned PCM)
+        chunk = b"\x80" * sample_rate
+        for _ in range(duration_sec):
+            wf.writeframesraw(chunk)
+
+
+def _make_default_fixture_board() -> dict[str, Any]:
+    """Build a deterministic 5x5 fixture board independent of local user data/board.json."""
+    fixture_wav = "music/Arctic Monkeys - AM/01 - Do I Wanna Know_.wav"
+    cats = [
+        (
+            "am",
+            "AM",
+            [
+                ("am_100", 100, "Arctic Monkeys", "Do I Wanna Know?", 2013, "Hypnoottinen bassokitarariffi", False),
+                ("am_200", 200, "Arctic Monkeys", "R U Mine?", 2013, "Raskas kitarariffi", False),
+                ("am_300", 300, "Arctic Monkeys", "Why'd You Only Call Me When You're High?", 2013, "Öinen puhelu", True),
+                ("am_400", 400, "Arctic Monkeys", "Arabella", 2013, "Sabbath-henkinen kertosäe", False),
+                ("am_500", 500, "Arctic Monkeys", "Snap Out of It", 2013, "Pianovetoinen groove", False),
+            ],
+        ),
+        (
+            "fwn",
+            "FAVOURITE WORST NIGHTMARE",
+            [
+                ("fwn_100", 100, "Arctic Monkeys", "Fluorescent Adolescent", 2007, "Nostalginen melodia", False),
+                ("fwn_200", 200, "Arctic Monkeys", "505", 2007, "Urkuriffi ja kasvava loppu", False),
+                ("fwn_300", 300, "Arctic Monkeys", "Brianstorm", 2007, "Nopeat rummut", False),
+                ("fwn_400", 400, "Arctic Monkeys", "Teddy Picker", 2007, "Lyhyt ja napakka", False),
+                ("fwn_500", 500, "Arctic Monkeys", "Balaclava", 2007, "Sähäkkä kitarariffi", False),
+            ],
+        ),
+        (
+            "car",
+            "THE CAR",
+            [
+                ("car_100", 100, "Arctic Monkeys", "There'd Better Be a Mirrorball", 2022, "Elokuvamainen jousisovitus", False),
+                ("car_200", 200, "Arctic Monkeys", "I Ain't Quite Where I Think I Am", 2022, "Funk-kitara", False),
+                ("car_300", 300, "Arctic Monkeys", "Sculptures of Anything Goes", 2022, "Tumma syntetisaattori", False),
+                ("car_400", 400, "Arctic Monkeys", "Body Paint", 2022, "Pianoballadi ja kitarasoolo", True),
+                ("car_500", 500, "Arctic Monkeys", "Big Ideas", 2022, "Orkestraalinen", False),
+            ],
+        ),
+        (
+            "humbug",
+            "HUMBUG",
+            [
+                ("hb_100", 100, "Arctic Monkeys", "Crying Lightning", 2009, "Psykedeelinen riffi", False),
+                ("hb_200", 200, "Arctic Monkeys", "Cornerstone", 2009, "Tarinankerrontaa", False),
+                ("hb_300", 300, "Arctic Monkeys", "My Propeller", 2009, "Avausraita", False),
+                ("hb_400", 400, "Arctic Monkeys", "Pretty Visitors", 2009, "Urut ja tempo", False),
+                ("hb_500", 500, "Arctic Monkeys", "Secret Door", 2009, "Melodinen loppu", False),
+            ],
+        ),
+        (
+            "wp",
+            "DEBUT",
+            [
+                ("wp_100", 100, "Arctic Monkeys", "I Bet You Look Good on the Dancefloor", 2006, "Läpimurtohitti", False),
+                ("wp_200", 200, "Arctic Monkeys", "Mardy Bum", 2006, "Yhteislaulu", False),
+                ("wp_300", 300, "Arctic Monkeys", "Fake Tales of San Francisco", 2006, "Kitaraveto", False),
+                ("wp_400", 400, "Arctic Monkeys", "When the Sun Goes Down", 2006, "Rauhallinen alku", False),
+                ("wp_500", 500, "Arctic Monkeys", "A Certain Romance", 2006, "Päätösraita", False),
+            ],
+        ),
+    ]
+    categories = []
+    for cat_id, cat_name, rows in cats:
+        clues = []
+        for cid, val, artist, title, year, hint, is_dd in rows:
+            clues.append(
+                {
+                    "id": cid,
+                    "value": val,
+                    "artist": artist,
+                    "title": title,
+                    "year": year,
+                    "hint": hint,
+                    "daily_double": is_dd,
+                    "audio": {
+                        "type": "file",
+                        "src": fixture_wav,
+                        "start_sec": 0,
+                        "end_sec": None,
+                    },
+                }
+            )
+        categories.append({"id": cat_id, "name": cat_name, "clues": clues})
+    return {
+        "title": "JEOPARTY",
+        "subtitle": "Testilauta",
+        "categories": categories,
+    }
 
 
 def _make_sample_board(
@@ -73,17 +178,18 @@ def _make_sample_board(
 
 
 class JeopartyTestBase(unittest.TestCase):
-    """Base fixture creating isolated temporary board and state files per test."""
+    """Base fixture creating isolated temporary board, audio, and state files per test."""
 
     def setUp(self) -> None:
         self.tmpdir = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self.tmpdir.name)
         self.board_path = self.tmp_path / "board.json"
-        if DEFAULT_BOARD_PATH.exists():
-            self.board_path.write_text(
-                DEFAULT_BOARD_PATH.read_text(encoding="utf-8"),
-                encoding="utf-8",
-            )
+        self.board_path.write_text(
+            json.dumps(_make_default_fixture_board(), ensure_ascii=False),
+            encoding="utf-8",
+        )
+        self.fixture_wav_path = self.tmp_path / "music" / "Arctic Monkeys - AM" / "01 - Do I Wanna Know_.wav"
+        _write_silent_wav(self.fixture_wav_path, duration_sec=210, sample_rate=8000)
         self.state_path = self.tmp_path / "state.json"
         self.dl_index_path = self.tmp_path / "download_index.json"
 
@@ -91,13 +197,14 @@ class JeopartyTestBase(unittest.TestCase):
         self.tmpdir.cleanup()
 
     def make_engine(self, board_path: Path | None = None) -> GameEngine:
-        return GameEngine(board_path or self.board_path, self.state_path)
+        return GameEngine(board_path or self.board_path, self.state_path, media_dir=self.tmp_path)
 
     def make_client(self, board_path: Path | None = None):
         app = create_app(
             board_path=board_path or self.board_path,
             state_path=self.state_path,
             download_index_path=self.dl_index_path,
+            media_dir=self.tmp_path,
         )
         app.config["TESTING"] = True
         return app, app.test_client()
@@ -114,10 +221,7 @@ class TestBoardLoader(JeopartyTestBase):
         starter_dds = [c["id"] for cat in starter["categories"] for c in cat["clues"] if c["daily_double"]]
         self.assertEqual(len(starter_dds), 2)
 
-        if not DEFAULT_BOARD_PATH.exists():
-            return
-
-        board = load_board(DEFAULT_BOARD_PATH)
+        board = load_board(self.board_path)
         self.assertEqual(board["title"], "JEOPARTY")
         self.assertEqual(board["max_clue_value"], 500)
         self.assertEqual(len(board["categories"]), 5)
@@ -141,7 +245,7 @@ class TestBoardLoader(JeopartyTestBase):
                         clue["audio"]["end_sec"],
                         f"Expected full-track end_sec=None for {clue['id']}",
                     )
-                    audio_file = PROJECT_ROOT / clue["audio"]["src"].lstrip("/")
+                    audio_file = self.tmp_path / clue["audio"]["src"].lstrip("/")
                     self.assertTrue(
                         audio_file.is_file(),
                         f"Missing audio file for {clue['id']}: {audio_file}",
@@ -986,7 +1090,7 @@ class TestBoardEditorAndAudioScanner(JeopartyTestBase):
         scan_data = scan_resp.get_json()
         self.assertTrue(scan_data["ok"])
         files = scan_data["files"]
-        self.assertGreaterEqual(len(files), 25)
+        self.assertGreaterEqual(len(files), 1)
 
         do_i = next(
             (f for f in files if f["filename"] == "01 - Do I Wanna Know_.wav"),
