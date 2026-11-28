@@ -623,13 +623,13 @@ class GameEngine:
         else:
             clean = name.strip()
         if not clean:
-            raise ValueError("Team name cannot be empty.")
+            raise ValueError("Tiimin nimi ei voi olla tyhjä.")
         if len(clean) > 32:
-            raise ValueError("Team name must be at most 32 characters.")
+            raise ValueError("Tiimin nimi saa olla enintään 32 merkkiä.")
         lowered = clean.casefold()
         for existing in self._teams:
             if existing["id"] != exclude_team_id and existing["name"].casefold() == lowered:
-                raise ValueError("A team with that name is already in the game.")
+                raise ValueError("Tämän niminen tiimi on jo pelissä.")
         return clean
 
     def _log_event_locked(self, event_type: str, message: str, tag: str = "info") -> None:
@@ -669,7 +669,7 @@ class GameEngine:
         for raw_candidate in search_paths:
             candidate = raw_candidate.resolve()
             if not candidate.is_relative_to(resolved_base):
-                raise ValueError("Invalid audio path.")
+                raise ValueError("Virheellinen äänipolku.")
             if candidate.suffix.lower() in ALLOWED_AUDIO_EXTENSIONS and candidate.is_file():
                 return candidate
 
@@ -704,7 +704,7 @@ class GameEngine:
                 if len(exact) == 1:
                     return exact[0]
 
-        raise FileNotFoundError("Audio file not found on disk.")
+        raise FileNotFoundError("Äänitiedostoa ei löytynyt levyltä.")
 
     def _get_cached_duration(self, file_path: Path) -> float | None:
         """Return cached WAV duration for file_path, refreshing when mtime changes."""
@@ -947,24 +947,24 @@ class GameEngine:
         """Resolve and authorize a local audio file path for a clue without leaking filenames."""
         with self._lock:
             if clue_id not in self._clue_index:
-                raise FileNotFoundError("Clue not found.")
+                raise FileNotFoundError("Kappaletta ei löydy.")
             is_active = self._active_clue is not None and self._active_clue["clue_id"] == clue_id
             is_played = clue_id in self._played_clue_ids
             if not allow_unplayed and not is_active and not is_played:
-                raise PermissionError("Audio file is not available yet.")
+                raise PermissionError("Äänitiedosto ei ole vielä saatavilla.")
 
             _, clue = self._clue_index[clue_id]
             audio = clue.get("audio") or {}
             raw_src = str(audio.get("src") or "").strip()
             if audio.get("type") == "demo" or not raw_src:
-                raise FileNotFoundError("This clue does not have an audio file.")
+                raise FileNotFoundError("Kappaleella ei ole äänitiedostoa.")
 
         return self._resolve_audio_candidate(base_dir, raw_src)
 
     def resolve_preview_audio_path(self, rel_src: str, base_dir: Path) -> Path:
         """Resolve an arbitrary local audio file path safely for host editor preview."""
         if not isinstance(rel_src, str) or not rel_src.strip():
-            raise FileNotFoundError("Audio file path is missing.")
+            raise FileNotFoundError("Äänitiedoston polku puuttuu.")
         return self._resolve_audio_candidate(base_dir, rel_src)
 
     def scan_audio_files(self, base_dir: Path) -> list[dict[str, Any]]:
@@ -993,7 +993,7 @@ class GameEngine:
                 results.append(
                     {
                         "path": rel_path,
-                        "folder": folder_label or "Root",
+                        "folder": folder_label or "Juuri",
                         "filename": file_path.name,
                         "guessed_artist": guessed_artist,
                         "guessed_album": guessed_album,
@@ -1048,26 +1048,26 @@ class GameEngine:
             os.replace(temp_path, self._board_path)
 
             self._board = normalized
-            self._reconcile_board_locked("BOARD_SAVED", "Game board saved and updated.")
+            self._reconcile_board_locked("LAUTA_TALLENNETTU", "Pelilauta tallennettiin ja päivitettiin.")
             return copy.deepcopy(disk_payload)
 
     @staticmethod
     def _slugify_board_id(raw: str) -> str:
         """Convert an arbitrary board save name into a safe filesystem slug."""
         cleaned = re.sub(r"[^a-z0-9_-]+", "_", raw.casefold()).strip("_-")
-        return cleaned[:64] or "board"
+        return cleaned[:64] or "lauta"
 
     def _resolve_saved_board_path(self, board_id: str) -> tuple[str, Path]:
         """Validate a saved board ID and resolve its JSON path safely under self._boards_dir."""
         if not isinstance(board_id, str):
-            raise ValueError("Invalid saved board ID.")
+            raise ValueError("Virheellinen pelilaudan tunnus.")
         clean_id = board_id.strip()
         if not clean_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", clean_id):
-            raise ValueError("Invalid saved board ID.")
+            raise ValueError("Virheellinen pelilaudan tunnus.")
         boards_root = self._boards_dir.resolve()
         candidate = (boards_root / f"{clean_id}.json").resolve()
         if not candidate.is_relative_to(boards_root):
-            raise ValueError("Invalid saved board path.")
+            raise ValueError("Virheellinen pelilaudan polku.")
         return clean_id, candidate
 
     @staticmethod
@@ -1076,7 +1076,7 @@ class GameEngine:
         raw_text = path.read_text(encoding="utf-8")
         data = json.loads(raw_text)
         if not isinstance(data, dict):
-            raise ValueError("Invalid saved board format.")
+            raise ValueError("Tallennetun pelilaudan muoto on virheellinen.")
 
         if "board" in data and isinstance(data["board"], dict):
             board_obj = validate_board_data(data["board"])
@@ -1139,7 +1139,7 @@ class GameEngine:
     ) -> dict[str, Any]:
         """Validate and atomically save a named board preset into self._boards_dir."""
         if not isinstance(name, str) or not name.strip():
-            raise ValueError("Please enter a name for the saved board.")
+            raise ValueError("Anna tallennettavalle pelilaudalle nimi.")
         clean_name = name.strip()[:64]
 
         with self._lock:
@@ -1187,7 +1187,7 @@ class GameEngine:
                 handle.flush()
             os.replace(temp_path, target_path)
 
-            self._log_event_locked("BOARD_ARCHIVED", f"Saved board '{clean_name}' to library.", "info")
+            self._log_event_locked("LAUTA_ARKISTOITU", f"Pelilauta '{clean_name}' tallennettiin kirjastoon.", "info")
             self._commit_locked()
             return self._saved_board_meta(
                 {
@@ -1203,7 +1203,7 @@ class GameEngine:
         with self._lock:
             resolved_id, path = self._resolve_saved_board_path(board_id)
             if not path.is_file():
-                raise FileNotFoundError("Saved board not found.")
+                raise FileNotFoundError("Tallennettua pelilautaa ei löytynyt.")
             record = self._read_saved_board_file(path)
             return {
                 "id": resolved_id,
@@ -1217,7 +1217,7 @@ class GameEngine:
         with self._lock:
             resolved_id, path = self._resolve_saved_board_path(board_id)
             if not path.is_file():
-                raise FileNotFoundError("Saved board not found.")
+                raise FileNotFoundError("Tallennettua pelilautaa ei löytynyt.")
             record = self._read_saved_board_file(path)
             normalized = record["board"]
             disk_payload = serialize_board_for_disk(normalized)
@@ -1232,8 +1232,8 @@ class GameEngine:
 
             self._board = normalized
             self._reconcile_board_locked(
-                "BOARD_SWITCHED",
-                f"Loaded saved board '{record['name']}' as active board.",
+                "LAUTA_VAIHDETTU",
+                f"Pelilauta '{record['name']}' ladattiin käyttöön.",
             )
             return {
                 "id": resolved_id,
@@ -1247,220 +1247,14 @@ class GameEngine:
         with self._lock:
             _, path = self._resolve_saved_board_path(board_id)
             if not path.is_file():
-                raise FileNotFoundError("Saved board not found.")
+                raise FileNotFoundError("Tallennettua pelilautaa ei löytynyt.")
             try:
                 record = self._read_saved_board_file(path)
                 label = record["name"]
             except (OSError, ValueError, json.JSONDecodeError):
                 label = path.stem
             path.unlink()
-            self._log_event_locked("BOARD_DELETED", f"Deleted saved board '{label}'.", "info")
-            self._commit_locked()
-
-    @staticmethod
-    def _slugify_board_id(raw: str) -> str:
-        """Convert an arbitrary board save name into a safe filesystem slug."""
-        cleaned = re.sub(r"[^a-z0-9_-]+", "_", raw.casefold()).strip("_-")
-        return cleaned[:64] or "board"
-
-    def _resolve_saved_board_path(self, board_id: str) -> tuple[str, Path]:
-        """Validate a saved board ID and resolve its JSON path safely under self._boards_dir."""
-        if not isinstance(board_id, str):
-            raise ValueError("Invalid saved board ID.")
-        clean_id = board_id.strip()
-        if not clean_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", clean_id):
-            raise ValueError("Invalid saved board ID.")
-        boards_root = self._boards_dir.resolve()
-        candidate = (boards_root / f"{clean_id}.json").resolve()
-        if not candidate.is_relative_to(boards_root):
-            raise ValueError("Invalid saved board path.")
-        return clean_id, candidate
-
-    @staticmethod
-    def _read_saved_board_file(path: Path) -> dict[str, Any]:
-        """Read and validate a saved board file (wrapped or plain board JSON)."""
-        raw_text = path.read_text(encoding="utf-8")
-        data = json.loads(raw_text)
-        if not isinstance(data, dict):
-            raise ValueError("Invalid saved board format.")
-
-        if "board" in data and isinstance(data["board"], dict):
-            board_obj = validate_board_data(data["board"])
-            name = str(data.get("name") or board_obj["title"] or path.stem).strip() or path.stem
-            raw_saved_at = data.get("saved_at")
-            saved_at = float(raw_saved_at) if isinstance(raw_saved_at, (int, float)) else path.stat().st_mtime
-            board_id = str(data.get("id") or path.stem).strip() or path.stem
-        else:
-            board_obj = validate_board_data(data)
-            name = str(board_obj["title"] or path.stem).strip() or path.stem
-            saved_at = path.stat().st_mtime
-            board_id = path.stem
-
-        return {
-            "id": board_id,
-            "name": name,
-            "saved_at": saved_at,
-            "board": board_obj,
-        }
-
-    @staticmethod
-    def _saved_board_meta(record: dict[str, Any]) -> dict[str, Any]:
-        """Build a lightweight summary dict for a saved board record."""
-        board = record["board"]
-        categories = board.get("categories") or []
-        clue_count = sum(len(cat.get("clues") or []) for cat in categories)
-        return {
-            "id": record["id"],
-            "name": record["name"],
-            "title": board.get("title", "JEOPARTY"),
-            "subtitle": board.get("subtitle", ""),
-            "category_count": len(categories),
-            "clue_count": clue_count,
-            "saved_at": record["saved_at"],
-        }
-
-    def list_saved_boards(self) -> list[dict[str, Any]]:
-        """List all valid saved boards in self._boards_dir, newest first."""
-        with self._lock:
-            if not self._boards_dir.is_dir():
-                return []
-            items: list[dict[str, Any]] = []
-            for path in sorted(self._boards_dir.glob("*.json")):
-                if not path.is_file():
-                    continue
-                try:
-                    record = self._read_saved_board_file(path)
-                except (OSError, ValueError, json.JSONDecodeError):
-                    continue
-                record["id"] = path.stem
-                items.append(self._saved_board_meta(record))
-            items.sort(key=lambda item: float(item.get("saved_at") or 0.0), reverse=True)
-            return items
-
-    def save_named_board(
-        self,
-        name: str,
-        raw_board: Any | None = None,
-        board_id: str | None = None,
-    ) -> dict[str, Any]:
-        """Validate and atomically save a named board preset into self._boards_dir."""
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError("Please enter a name for the saved board.")
-        clean_name = name.strip()[:64]
-
-        with self._lock:
-            if raw_board is not None:
-                normalized = validate_board_data(raw_board)
-            else:
-                normalized = validate_board_data(serialize_board_for_disk(self._board))
-
-            self._boards_dir.mkdir(parents=True, exist_ok=True)
-
-            if board_id is not None and str(board_id).strip():
-                resolved_id, target_path = self._resolve_saved_board_path(str(board_id))
-            else:
-                base_id = self._slugify_board_id(clean_name)
-                resolved_id = base_id
-                suffix = 2
-                while True:
-                    candidate_id, candidate_path = self._resolve_saved_board_path(resolved_id)
-                    if not candidate_path.exists():
-                        resolved_id, target_path = candidate_id, candidate_path
-                        break
-                    try:
-                        existing = self._read_saved_board_file(candidate_path)
-                        if existing["name"].casefold() == clean_name.casefold():
-                            resolved_id, target_path = candidate_id, candidate_path
-                            break
-                    except (OSError, ValueError, json.JSONDecodeError):
-                        pass
-                    resolved_id = f"{base_id[:58]}_{suffix}"
-                    suffix += 1
-
-            saved_at = time.time()
-            disk_board = serialize_board_for_disk(normalized)
-            payload = {
-                "id": resolved_id,
-                "name": clean_name,
-                "saved_at": saved_at,
-                "board": disk_board,
-            }
-
-            temp_path = target_path.with_suffix(".tmp")
-            with temp_path.open("w", encoding="utf-8") as handle:
-                json.dump(payload, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-                handle.flush()
-            os.replace(temp_path, target_path)
-
-            self._log_event_locked("BOARD_ARCHIVED", f"Saved board '{clean_name}' to library.", "info")
-            self._commit_locked()
-            return self._saved_board_meta(
-                {
-                    "id": resolved_id,
-                    "name": clean_name,
-                    "saved_at": saved_at,
-                    "board": normalized,
-                }
-            )
-
-    def get_saved_board(self, board_id: str) -> dict[str, Any]:
-        """Return a saved board's metadata and editable board configuration."""
-        with self._lock:
-            resolved_id, path = self._resolve_saved_board_path(board_id)
-            if not path.is_file():
-                raise FileNotFoundError("Saved board not found.")
-            record = self._read_saved_board_file(path)
-            return {
-                "id": resolved_id,
-                "name": record["name"],
-                "saved_at": record["saved_at"],
-                "board": copy.deepcopy(serialize_board_for_disk(record["board"])),
-            }
-
-    def load_saved_board(self, board_id: str) -> dict[str, Any]:
-        """Activate a saved board by writing it to board.json and live-reloading."""
-        with self._lock:
-            resolved_id, path = self._resolve_saved_board_path(board_id)
-            if not path.is_file():
-                raise FileNotFoundError("Saved board not found.")
-            record = self._read_saved_board_file(path)
-            normalized = record["board"]
-            disk_payload = serialize_board_for_disk(normalized)
-
-            self._board_path.parent.mkdir(parents=True, exist_ok=True)
-            temp_path = self._board_path.with_suffix(".tmp")
-            with temp_path.open("w", encoding="utf-8") as handle:
-                json.dump(disk_payload, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-                handle.flush()
-            os.replace(temp_path, self._board_path)
-
-            self._board = normalized
-            self._reconcile_board_locked(
-                "BOARD_SWITCHED",
-                f"Loaded saved board '{record['name']}' as active board.",
-            )
-            return {
-                "id": resolved_id,
-                "name": record["name"],
-                "saved_at": record["saved_at"],
-                "board": copy.deepcopy(disk_payload),
-            }
-
-    def delete_saved_board(self, board_id: str) -> None:
-        """Delete a saved board from self._boards_dir."""
-        with self._lock:
-            _, path = self._resolve_saved_board_path(board_id)
-            if not path.is_file():
-                raise FileNotFoundError("Saved board not found.")
-            try:
-                record = self._read_saved_board_file(path)
-                label = record["name"]
-            except (OSError, ValueError, json.JSONDecodeError):
-                label = path.stem
-            path.unlink()
-            self._log_event_locked("BOARD_DELETED", f"Deleted saved board '{label}'.", "info")
+            self._log_event_locked("LAUTA_POISTETTU", f"Tallennettu pelilauta '{label}' poistettiin.", "info")
             self._commit_locked()
 
     # ------------------------------------------------------------------
@@ -1477,9 +1271,9 @@ class GameEngine:
         with self._lock:
             clean_name = name.strip() if isinstance(name, str) else ""
             if not clean_name:
-                raise ValueError("Team name cannot be empty.")
+                raise ValueError("Tiimin nimi ei voi olla tyhjä.")
             if len(clean_name) > 32:
-                raise ValueError("Team name must be at most 32 characters.")
+                raise ValueError("Tiimin nimi saa olla enintään 32 merkkiä.")
 
             if reconnect_id:
                 existing = self._find_team_locked(reconnect_id)
@@ -1514,7 +1308,7 @@ class GameEngine:
             if self._board_control_team_id is None:
                 self._board_control_team_id = team["id"]
 
-            self._log_event_locked("TEAM_JOINED", f"Team '{clean_name}' joined the game.", "team")
+            self._log_event_locked("TIIMI_LIITTYI", f"Tiimi '{clean_name}' liittyi peliin.", "team")
             self._commit_locked()
             return self._team_view_locked(team)
 
@@ -1530,7 +1324,7 @@ class GameEngine:
         with self._lock:
             team = self._find_team_locked(team_id)
             if team is None:
-                raise ValueError("Team not found.")
+                raise ValueError("Tiimiä ei löydy.")
 
             changes: list[str] = []
             if name is not None:
@@ -1539,27 +1333,27 @@ class GameEngine:
                     team["name"] = clean_name
                     if self._active_clue and self._active_clue["buzzed_team_id"] == team_id:
                         self._active_clue["buzzed_team_name"] = clean_name
-                    changes.append(f"name -> {clean_name}")
+                    changes.append(f"nimi -> {clean_name}")
 
             if color is not None:
                 if not isinstance(color, str) or not HEX_COLOR_RE.match(color.strip()):
-                    raise ValueError("Invalid color code.")
+                    raise ValueError("Virheellinen värikoodi.")
                 new_color = color.strip().upper()
                 if new_color != team["color"]:
                     team["color"] = new_color
                     if self._active_clue and self._active_clue["buzzed_team_id"] == team_id:
                         self._active_clue["buzzed_team_color"] = new_color
-                    changes.append(f"color -> {new_color}")
+                    changes.append(f"väri -> {new_color}")
 
             if score is not None:
-                parsed_score = _parse_int(score, "Score must be an integer.")
+                parsed_score = _parse_int(score, "Pistemäärän tulee olla kokonaisluku.")
                 team["score"] = parsed_score
-                changes.append(f"score = {parsed_score}")
+                changes.append(f"pisteet = {parsed_score}")
             elif score_delta is not None:
-                parsed_delta = _parse_int(score_delta, "Score adjustment must be an integer.")
+                parsed_delta = _parse_int(score_delta, "Pistemuutoksen tulee olla kokonaisluku.")
                 team["score"] += parsed_delta
                 sign = "+" if parsed_delta >= 0 else ""
-                changes.append(f"score {sign}{parsed_delta} -> {team['score']}")
+                changes.append(f"pisteet {sign}{parsed_delta} -> {team['score']}")
 
             if (
                 self._active_clue
@@ -1569,8 +1363,8 @@ class GameEngine:
             ):
                 self._recalc_dd_bounds_locked(self._active_clue, team)
 
-            detail = ", ".join(changes) if changes else "no changes"
-            self._log_event_locked("TEAM_UPDATED", f"{team['name']}: {detail}.", "team")
+            detail = ", ".join(changes) if changes else "ei muutoksia"
+            self._log_event_locked("TIIMI_PAIVITETTY", f"{team['name']}: {detail}.", "team")
             self._commit_locked()
             return self._team_view_locked(team)
 
@@ -1579,7 +1373,7 @@ class GameEngine:
         with self._lock:
             team = self._find_team_locked(team_id)
             if team is None:
-                raise ValueError("Team not found.")
+                raise ValueError("Tiimiä ei löydy.")
             removed_name = team["name"]
             self._teams = [t for t in self._teams if t["id"] != team_id]
 
@@ -1606,7 +1400,7 @@ class GameEngine:
                 if ac["half_awarded_team_id"] == team_id:
                     ac["half_awarded_team_id"] = None
 
-            self._log_event_locked("TEAM_REMOVED", f"Team '{removed_name}' was removed from the game.", "team")
+            self._log_event_locked("TIIMI_POISTETTU", f"Tiimi '{removed_name}' poistettiin pelistä.", "team")
             self._commit_locked()
 
     def set_board_control(self, team_id: str | None) -> None:
@@ -1615,12 +1409,12 @@ class GameEngine:
             if team_id is not None:
                 team = self._find_team_locked(team_id)
                 if team is None:
-                    raise ValueError("Team not found.")
-                msg = f"Board control given to '{team['name']}'."
+                    raise ValueError("Tiimiä ei löydy.")
+                msg = f"Valintavuoro siirrettiin tiimille '{team['name']}'."
             else:
-                msg = "Board control cleared."
+                msg = "Valintavuoro tyhjennettiin."
             self._board_control_team_id = team_id
-            self._log_event_locked("CONTROL_CHANGED", msg, "info")
+            self._log_event_locked("VUORO_VAIHDETTU", msg, "info")
             self._commit_locked()
 
     def update_settings(
@@ -1632,19 +1426,19 @@ class GameEngine:
         with self._lock:
             if negative_penalty is not None:
                 if not isinstance(negative_penalty, bool):
-                    raise ValueError("Negative penalty setting must be a boolean.")
+                    raise ValueError("Miinuspisteasetuksen tulee olla totuusarvo.")
                 self._settings["negative_penalty"] = negative_penalty
 
             if answer_timer_sec is not None:
-                timer = _parse_int(answer_timer_sec, "Answer timer must be an integer between 3 and 60.")
+                timer = _parse_int(answer_timer_sec, "Vastausajan tulee olla kokonaisluku välillä 3–60.")
                 if not 3 <= timer <= 60:
-                    raise ValueError("Answer timer must be 3–60 seconds.")
+                    raise ValueError("Vastausajan tulee olla 3–60 sekuntia.")
                 self._settings["answer_timer_sec"] = timer
 
-            penalty_txt = "on" if self._settings["negative_penalty"] else "off"
+            penalty_txt = "päällä" if self._settings["negative_penalty"] else "pois"
             self._log_event_locked(
-                "SETTINGS",
-                f"Settings updated: negative penalty {penalty_txt}, answer timer {self._settings['answer_timer_sec']} s.",
+                "ASETUKSET",
+                f"Asetukset päivitetty: miinuspisteet {penalty_txt}, vastausaika {self._settings['answer_timer_sec']} s.",
                 "info",
             )
             self._commit_locked()
@@ -1660,29 +1454,29 @@ class GameEngine:
         """Transition game phase to 'lobby', 'board', or 'finished'."""
         with self._lock:
             if phase not in HOST_SET_PHASES:
-                raise ValueError("Invalid game phase.")
+                raise ValueError("Virheellinen pelivaihe.")
             self._active_clue = None
             self._stop_audio_locked()
             self._phase = phase
             if phase == "finished":
                 self._emit_sfx_locked("fanfare")
             labels = {
-                "lobby": "Lobby",
-                "board": "Game Board",
-                "finished": "Final Podium",
+                "lobby": "Aula",
+                "board": "Pelilauta",
+                "finished": "Loppupodium",
             }
-            self._log_event_locked("PHASE", f"Game phase changed to: {labels[phase]}.", "info")
+            self._log_event_locked("VAIHE", f"Pelivaihe vaihdettiin: {labels[phase]}.", "info")
             self._commit_locked()
 
     def select_clue(self, clue_id: str) -> None:
         """Activate a clue from the board and prepare standard or Daily Double flow."""
         with self._lock:
             if self._phase not in ("board", "clue"):
-                raise ValueError("A clue can only be selected during the board or clue phase.")
+                raise ValueError("Kappaleen voi valita vain pelilauta- tai kappalevaiheessa.")
             if not isinstance(clue_id, str) or clue_id not in self._clue_index:
-                raise ValueError("Clue not found on the board.")
+                raise ValueError("Kappaletta ei löydy pelilaudalta.")
             if clue_id in self._played_clue_ids:
-                raise ValueError("This clue has already been played.")
+                raise ValueError("Tämä kappale on jo pelattu.")
 
             category, clue = self._clue_index[clue_id]
             self._stop_audio_locked()
@@ -1736,10 +1530,10 @@ class GameEngine:
             if is_dd:
                 self._emit_sfx_locked("daily_double")
             self._phase = "clue"
-            dd_suffix = " — DAILY DOUBLE!" if is_dd else ""
+            dd_suffix = " — TUPLAPOTTI!" if is_dd else ""
             self._log_event_locked(
-                "CLUE_SELECTED",
-                f"Selected {category['name']} ({clue['value']} pts){dd_suffix}",
+                "KAPPALE_VALITTU",
+                f"Valittu {category['name']} ({clue['value']} p){dd_suffix}",
                 "clue",
             )
             self._commit_locked()
@@ -1748,13 +1542,13 @@ class GameEngine:
         """Cancel the current clue and return to the board without marking it played."""
         with self._lock:
             if self._phase != "clue" or self._active_clue is None:
-                raise ValueError("No active clue to cancel.")
+                raise ValueError("Ei aktiivista kappaletta peruutettavaksi.")
             cat_name = self._active_clue["category_name"]
             val = self._active_clue["value"]
             self._stop_audio_locked()
             self._active_clue = None
             self._phase = "board"
-            self._log_event_locked("CLUE_CANCELLED", f"Clue {cat_name} ({val} pts) cancelled.", "warn")
+            self._log_event_locked("KAPPALE_PERUUTETTU", f"Kappale {cat_name} ({val} p) peruutettiin.", "warn")
             self._commit_locked()
 
     def set_daily_double_wager(self, wager: int, team_id: str | None = None) -> None:
@@ -1762,12 +1556,12 @@ class GameEngine:
         with self._lock:
             ac = self._active_clue
             if ac is None or not ac["is_daily_double"] or ac["status"] not in ("daily_double_wager", "ready"):
-                raise ValueError("Cannot set Daily Double wager in the current state.")
+                raise ValueError("Tuplapotin panosta ei voi asettaa tässä tilassa.")
 
             if team_id is not None and str(team_id).strip():
                 team = self._find_team_locked(str(team_id).strip())
                 if team is None:
-                    raise ValueError("Team not found.")
+                    raise ValueError("Tiimiä ei löydy.")
                 ac["daily_double_team_id"] = team["id"]
                 self._board_control_team_id = team["id"]
                 self._recalc_dd_bounds_locked(ac, team)
@@ -1776,14 +1570,14 @@ class GameEngine:
                 if team is None:
                     team = self._find_team_locked(self._board_control_team_id) or (self._teams[0] if self._teams else None)
                     if team is None:
-                        raise ValueError("There are no teams in the game for Daily Double.")
+                        raise ValueError("Pelissä ei ole tiimejä tuplapottia varten.")
                     ac["daily_double_team_id"] = team["id"]
                     self._board_control_team_id = team["id"]
                     self._recalc_dd_bounds_locked(ac, team)
 
-            wager_val = _parse_int(wager, "Wager must be an integer.")
+            wager_val = _parse_int(wager, "Panoksen tulee olla kokonaisluku.")
             if not ac["wager_min"] <= wager_val <= ac["wager_max"]:
-                raise ValueError(f"Wager must be between {ac['wager_min']} and {ac['wager_max']}.")
+                raise ValueError(f"Panoksen tulee olla välillä {ac['wager_min']}–{ac['wager_max']}.")
 
             ac["wager"] = wager_val
             ac["remaining_points"] = wager_val
@@ -1793,8 +1587,8 @@ class GameEngine:
             ac["status"] = "ready"
 
             self._log_event_locked(
-                "DAILY_DOUBLE_WAGER",
-                f"{team['name']} set Daily Double wager: {wager_val} pts.",
+                "TUPLAPOTTI_PANOS",
+                f"{team['name']} asetti tuplapottipanoksen: {wager_val} p.",
                 "clue",
             )
             self._commit_locked()
@@ -1804,7 +1598,7 @@ class GameEngine:
         with self._lock:
             ac = self._active_clue
             if ac is None or not ac["is_daily_double"] or ac["status"] == "revealed":
-                raise ValueError("Cannot start Daily Double timer in the current state.")
+                raise ValueError("Tuplapotin ajastinta ei voi käynnistää tässä tilassa.")
             ac["answer_deadline"] = time.time() + self._settings["answer_timer_sec"]
             self._commit_locked()
 
@@ -1818,17 +1612,17 @@ class GameEngine:
         """Control TV audio playback (play, pause, stop, restart, volume, seek, skip)."""
         with self._lock:
             if action not in VALID_AUDIO_ACTIONS:
-                raise ValueError("Unknown audio action.")
+                raise ValueError("Tuntematon äänikomento.")
 
             now = time.time()
 
             if action == "volume":
-                parsed_vol = _parse_float(volume, "Volume must be a number between 0.0 and 1.0.")
+                parsed_vol = _parse_float(volume, "Äänenvoimakkuuden tulee olla luku välillä 0.0–1.0.")
                 self._audio_state["volume"] = max(0.0, min(1.0, parsed_vol))
                 self._audio_state["command_id"] += 1
                 self._audio_state["action"] = action
             elif action == "seek":
-                parsed_seek = max(0.0, _parse_float(seek_sec, "Seek position must be a non-negative number."))
+                parsed_seek = max(0.0, _parse_float(seek_sec, "Sijainnin tulee olla ei-negatiivinen luku."))
                 dur = self._audio_state.get("duration_sec")
                 if isinstance(dur, (int, float)) and dur > 0:
                     parsed_seek = min(float(dur), parsed_seek)
@@ -1839,7 +1633,7 @@ class GameEngine:
                 self._audio_state["command_id"] += 1
                 self._audio_state["action"] = action
             elif action == "skip":
-                parsed_delta = _parse_float(delta_sec, "Skip delta must be a number.")
+                parsed_delta = _parse_float(delta_sec, "Pikakelauksen arvon tulee olla luku.")
                 ac = self._active_clue
                 if ac is not None and self._audio_state["clue_id"] != ac["clue_id"]:
                     self._audio_state["clue_id"] = ac["clue_id"]
@@ -1847,7 +1641,7 @@ class GameEngine:
                     self._audio_state["duration_sec"] = self._resolve_clue_duration_locked(ac["audio"])
                     self._audio_state["position_sec"] = float(ac["audio"].get("start_sec", 0) or 0)
                 elif ac is None and self._audio_state["clue_id"] is None:
-                    raise ValueError("No active clue to seek.")
+                    raise ValueError("Ei aktiivista kappaletta kelattavaksi.")
 
                 cur_pos = self._current_audio_position_locked(now)
                 new_pos = max(0.0, cur_pos + parsed_delta)
@@ -1863,7 +1657,7 @@ class GameEngine:
                 self._audio_state["action"] = "seek"
             elif action == "pause":
                 if seek_sec is not None:
-                    parsed_pause_seek = round(max(0.0, _parse_float(seek_sec, "Invalid seconds value.")), 3)
+                    parsed_pause_seek = round(max(0.0, _parse_float(seek_sec, "Virheellinen sekuntiarvo.")), 3)
                     self._audio_state["position_sec"] = parsed_pause_seek
                     self._audio_state["seek_sec"] = parsed_pause_seek
                     self._audio_state["started_at"] = None
@@ -1878,14 +1672,14 @@ class GameEngine:
                 # "play" or "restart"
                 ac = self._active_clue
                 if ac is None:
-                    raise ValueError("No active clue to play.")
+                    raise ValueError("Ei aktiivista kappaletta toistettavaksi.")
                 start_sec = float(ac["audio"].get("start_sec", 0) or 0)
                 dur = self._resolve_clue_duration_locked(ac["audio"])
                 is_new_clue = self._audio_state["clue_id"] != ac["clue_id"]
                 if action == "restart" or is_new_clue or self._audio_state["status"] == "stopped":
                     next_pos = start_sec
                 elif seek_sec is not None:
-                    next_pos = max(0.0, _parse_float(seek_sec, "Invalid seconds value."))
+                    next_pos = max(0.0, _parse_float(seek_sec, "Virheellinen sekuntiarvo."))
                 else:
                     next_pos = self._current_audio_position_locked(now)
 
@@ -1912,11 +1706,11 @@ class GameEngine:
         with self._lock:
             ac = self._active_clue
             if ac is None:
-                raise ValueError("No active clue.")
+                raise ValueError("Ei aktiivista kappaletta.")
             if ac["is_daily_double"]:
-                raise ValueError("Buzzers are not open to other teams during a Daily Double.")
+                raise ValueError("Tuplapotissa summerit eivät ole avoinna muille tiimeille.")
             if ac["status"] in ("buzzed", "revealed"):
-                raise ValueError("Cannot change buzzers in this state.")
+                raise ValueError("Summereita ei voi muuttaa tässä tilassa.")
 
             is_open = bool(open_flag)
             ac["buzzers_open"] = is_open
@@ -1966,7 +1760,7 @@ class GameEngine:
 
             self._pause_audio_locked()
             self._emit_sfx_locked("buzz")
-            self._log_event_locked("BUZZ", f"{team['name']} buzzed in!", "buzz")
+            self._log_event_locked("PAINALLUS", f"{team['name']} painoi summeria!", "buzz")
             self._commit_locked()
             return {
                 "ok": True,
@@ -1979,8 +1773,8 @@ class GameEngine:
         with self._lock:
             ac = self._active_clue
             if ac is None or ac["is_daily_double"] or ac["status"] != "buzzed":
-                raise ValueError("No buzz to reset.")
-            team_name = ac["buzzed_team_name"] or "Team"
+                raise ValueError("Ei nollattavaa summeripainallusta.")
+            team_name = ac["buzzed_team_name"] or "Tiimi"
             ac["buzzed_team_id"] = None
             ac["buzzed_team_name"] = None
             ac["buzzed_team_color"] = None
@@ -1988,7 +1782,7 @@ class GameEngine:
             ac["answer_deadline"] = None
             ac["status"] = "ready"
             ac["buzzers_open"] = False
-            self._log_event_locked("BUZZ_RESET", f"Cleared buzz for '{team_name}'.", "warn")
+            self._log_event_locked("PAINALLUS_NOLLATTU", f"Tiimin '{team_name}' painallus nollattiin.", "warn")
             self._commit_locked()
 
     def judge(self, result: str) -> None:
@@ -1996,24 +1790,24 @@ class GameEngine:
         with self._lock:
             ac = self._active_clue
             if ac is None:
-                raise ValueError("No active clue to judge.")
+                raise ValueError("Ei aktiivista kappaletta arvioitavaksi.")
             if result not in VALID_JUDGMENTS:
-                raise ValueError("Invalid judgment.")
+                raise ValueError("Virheellinen tuomio.")
             if ac["status"] == "revealed":
-                raise ValueError("This clue's answer has already been revealed.")
+                raise ValueError("Kappaleen vastaus on jo paljastettu.")
 
             if ac["is_daily_double"]:
                 if ac["wager"] is None or ac["status"] == "daily_double_wager":
-                    raise ValueError("Daily Double wager must be set before judging.")
+                    raise ValueError("Tuplapotin panos on asetettava ennen arviointia.")
                 target_team_id = ac["daily_double_team_id"]
             else:
                 if ac["status"] != "buzzed" or not ac["buzzed_team_id"]:
-                    raise ValueError("No team has buzzed in.")
+                    raise ValueError("Kukaan tiimi ei ole painanut summeria.")
                 target_team_id = ac["buzzed_team_id"]
 
             team = self._find_team_locked(target_team_id)
             if team is None:
-                raise ValueError("Team to judge not found.")
+                raise ValueError("Arvioitavaa tiimiä ei löydy.")
 
             effective_value = ac["wager"] if ac["is_daily_double"] else ac["value"]
 
@@ -2033,11 +1827,11 @@ class GameEngine:
                 self._mark_clue_played_locked(ac["clue_id"])
                 self._pause_audio_locked()
                 self._emit_sfx_locked("correct")
-                self._log_event_locked("JUDGMENT", f"{team['name']} answered correctly (+{pts} pts)!", "success")
+                self._log_event_locked("TUOMIO", f"{team['name']} tiesi oikein (+{pts} p)!", "success")
 
             elif result == "half":
                 if ac["half_awarded"]:
-                    raise ValueError("Half points have already been awarded for this clue.")
+                    raise ValueError("Puolikkaat pisteet on jo jaettu tällä kappaleella.")
                 half_pts = effective_value // 2
                 team["score"] += half_pts
                 ac["half_awarded"] = True
@@ -2094,8 +1888,8 @@ class GameEngine:
                     "points_delta": -penalty,
                 }
                 self._emit_sfx_locked("wrong")
-                penalty_txt = f"-{penalty} pts" if penalty > 0 else "0 pts"
-                self._log_event_locked("JUDGMENT", f"{team['name']} answered incorrectly ({penalty_txt}).", "error")
+                penalty_txt = f"-{penalty} p" if penalty > 0 else "0 p"
+                self._log_event_locked("TUOMIO", f"{team['name']} vastasi väärin ({penalty_txt}).", "error")
 
                 if ac["is_daily_double"]:
                     ac["status"] = "revealed"
@@ -2111,10 +1905,10 @@ class GameEngine:
         with self._lock:
             ac = self._active_clue
             if ac is None or ac["status"] != "awaiting_resume" or ac["is_daily_double"]:
-                raise ValueError("Cannot open steal in this state.")
+                raise ValueError("Ryöstöä ei voi avata tässä tilassa.")
             has_eligible = any(t["id"] not in ac["locked_out_team_ids"] for t in self._teams)
             if not has_eligible:
-                raise ValueError("All teams are locked out — reveal the answer.")
+                raise ValueError("Kaikki tiimit ovat lukittuna — paljasta vastaus.")
 
             ac["status"] = "playing"
             ac["buzzers_open"] = True
@@ -2127,7 +1921,7 @@ class GameEngine:
             self._audio_state["duration_sec"] = self._resolve_clue_duration_locked(ac["audio"])
             self._audio_state["seek_sec"] = self._audio_state["position_sec"]
 
-            self._log_event_locked("STEAL_OPENED", "Music resumes — steal attempt opened!", "clue")
+            self._log_event_locked("RYOSTO_AVATTU", "Musiikki jatkuu – ryöstövuoro avattu!", "clue")
             self._commit_locked()
 
     def reveal_clue(self) -> None:
@@ -2135,7 +1929,7 @@ class GameEngine:
         with self._lock:
             ac = self._active_clue
             if ac is None:
-                raise ValueError("No active clue to reveal.")
+                raise ValueError("Ei aktiivista kappaletta paljastettavaksi.")
 
             ac["status"] = "revealed"
             ac["buzzers_open"] = False
@@ -2153,8 +1947,8 @@ class GameEngine:
             self._pause_audio_locked()
             self._emit_sfx_locked("reveal")
             self._log_event_locked(
-                "ANSWER_REVEALED",
-                f"Answer revealed: {ac['artist']} – {ac['title']}.",
+                "VASTAUS_PALJASTETTU",
+                f"Vastaus paljastettu: {ac['artist']} – {ac['title']}.",
                 "clue",
             )
             self._commit_locked()
@@ -2165,7 +1959,7 @@ class GameEngine:
             self._stop_audio_locked()
             self._active_clue = None
             self._phase = "board"
-            self._log_event_locked("RETURNED_TO_BOARD", "Returned to the game board.", "info")
+            self._log_event_locked("TAKAISIN_LAUDALLE", "Palattiin pelilaudalle.", "info")
             self._commit_locked()
 
     def reset_game(self, keep_teams: bool = True) -> None:
@@ -2181,13 +1975,13 @@ class GameEngine:
                 for team in self._teams:
                     team["score"] = 0
                 self._board_control_team_id = self._teams[0]["id"] if self._teams else None
-                msg = "Game reset (teams kept)."
+                msg = "Peli nollattiin (tiimit säilytettiin)."
             else:
                 self._teams = []
                 self._board_control_team_id = None
-                msg = "Game and teams reset."
+                msg = "Peli ja tiimit nollattiin."
 
-            self._log_event_locked("GAME_RESET", msg, "info")
+            self._log_event_locked("PELI_NOLLATTU", msg, "info")
             self._commit_locked()
 
     def _reconcile_board_locked(self, event_type: str, event_msg: str) -> None:
@@ -2224,4 +2018,4 @@ class GameEngine:
         """Reload board.json from disk and reconcile played/active clue state."""
         with self._lock:
             self._board = load_board(self._board_path)
-            self._reconcile_board_locked("BOARD_RELOADED", "Game board reloaded from file.")
+            self._reconcile_board_locked("LAUTA_LADATTU", "Pelilauta ladattiin uudelleen tiedostosta.")
