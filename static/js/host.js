@@ -720,7 +720,7 @@
         els.sidebarTeamCount.textContent = String(teams.length);
 
         if (teams.length === 0) {
-            els.teamsList.innerHTML = '<p class="empty-state">Ei vielä tiimejä.</p>';
+            els.teamsList.innerHTML = `<p class="empty-state">${escapeHtml(t('host.teams_empty'))}</p>`;
             return;
         }
 
@@ -838,7 +838,7 @@
         lastEventsSignature = sig;
 
         if (events.length === 0) {
-            els.eventLogList.innerHTML = '<li class="event-log__empty">Ei vielä tapahtumia.</li>';
+            els.eventLogList.innerHTML = `<li class="event-log__empty">${escapeHtml(t('host.event_log_empty'))}</li>`;
             return;
         }
 
@@ -1001,7 +1001,7 @@
             groups.get(folder).push(f);
         });
 
-        let html = '<option value="__demo__">Sisäinen demo-syntetisaattori (ei tiedostoa)</option>';
+        let html = `<option value="__demo__">${escapeHtml(t('editor.demo_option'))}</option>`;
         const normalizedSrc = selectedSrc || '';
         const hasKnownSrc = selectedType !== 'demo' && normalizedSrc && editorAudioFiles.some((f) => f.path === normalizedSrc);
         if (selectedType !== 'demo' && normalizedSrc && !hasKnownSrc) {
@@ -1519,7 +1519,7 @@
         // Header utility buttons
         els.openBoardEditorBtn.addEventListener('click', openBoardEditor);
         els.reloadBoardBtn.addEventListener('click', () => {
-            runAction(() => apiRequest('/api/host/reload-board', 'POST', {}), 'Pelilauta ladattu uudelleen.');
+            runAction(() => apiRequest('/api/host/reload-board', 'POST', {}), t('editor.toast_reloaded'));
         });
 
         els.openResetModalBtn.addEventListener('click', () => {
@@ -2039,7 +2039,7 @@
         const handleSaveNamedBoard = () => {
             const name = (els.savedBoardNameInput?.value || '').trim();
             if (!name) {
-                showToast('Anna tallennukselle nimi.', 'error');
+                showToast(t('editor.toast_enter_save_name'), 'error');
                 els.savedBoardNameInput?.focus();
                 return;
             }
@@ -2050,7 +2050,7 @@
                 editorSavedBoards = Array.isArray(res.boards) ? res.boards : editorSavedBoards;
                 renderSavedBoardsList();
                 if (els.savedBoardNameInput) els.savedBoardNameInput.value = '';
-            }, `Pelilauta "${name}" tallennettu kirjastoon!`);
+            }, t('editor.toast_named_saved', { name }));
         };
 
         els.saveNamedBoardBtn?.addEventListener('click', handleSaveNamedBoard);
@@ -2081,7 +2081,7 @@
                     if (els.savedBoardNameInput) els.savedBoardNameInput.value = res.saved.name || boardName;
                     renderEditorGrid();
                     populateEditorInspector();
-                }, `Ladattiin "${boardName}" muokkaimeen.`);
+                }, t('editor.toast_named_edit', { name: boardName }));
             } else if (action === 'load') {
                 runAction(async () => {
                     const res = await apiRequest(`/api/host/boards/${encodeURIComponent(boardId)}/load`, 'POST', {});
@@ -2094,17 +2094,17 @@
                     renderSavedBoardsList();
                     renderEditorGrid();
                     populateEditorInspector();
-                }, `Pelilauta "${boardName}" otettu käyttöön!`);
+                }, t('editor.toast_named_loaded', { name: boardName }));
             } else if (action === 'delete') {
                 openConfirmModal(
-                    'Poista tallennettu lauta',
-                    `Haluatko varmasti poistaa tallennetun pelilaudan "${boardName}"?`,
-                    'Poista lauta',
+                    t('editor.confirm_delete_saved_title'),
+                    t('editor.confirm_delete_saved_desc', { name: boardName }),
+                    t('editor.confirm_delete_saved_ok'),
                     () => runAction(async () => {
                         const res = await apiRequest(`/api/host/boards/${encodeURIComponent(boardId)}`, 'DELETE');
                         editorSavedBoards = Array.isArray(res.boards) ? res.boards : [];
                         renderSavedBoardsList();
-                    }, `Tallennettu lauta "${boardName}" poistettu.`)
+                    }, t('editor.toast_named_deleted', { name: boardName }))
                 );
             }
         });
@@ -2321,7 +2321,7 @@
             runAction(async () => {
                 await apiRequest('/api/host/board-config', 'POST', { board: cleanBoard });
                 closeBoardEditor();
-            }, 'Pelilauta tallennettu ja päivitetty!');
+            }, t('editor.toast_saved'));
         });
 
         // Settings
