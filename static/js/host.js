@@ -251,8 +251,8 @@
         }, 3600);
     }
 
-    async function apiRequest(path, method = 'POST', payload = undefined, { applyResponseState = true } = {}) {
-        const result = await window.JeopartyRealtime.requestJson(path, method, payload);
+    async function apiRequest(path, method = 'POST', payload = undefined, { applyResponseState = true, timeoutMs = undefined } = {}) {
+        const result = await window.JeopartyRealtime.requestJson(path, method, payload, timeoutMs ? { timeoutMs } : undefined);
         if (applyResponseState && result?.state) {
             applyState(result.state);
         }
@@ -1169,7 +1169,7 @@
                 '/api/host/media/download',
                 'POST',
                 { url: cleanedUrl, category_name: categoryName },
-                { applyResponseState: false }
+                { applyResponseState: false, timeoutMs: 120000 }
             );
             applyDownloadedTrackToSelectedClue(data.track, data.files);
             setWebFetchStatus(`Valmis: ${data.track.filename}`, 'ok');
@@ -1197,12 +1197,13 @@
             els.editorWebResultsList.innerHTML = '';
         }
         if (els.editorWebSearchBtn) els.editorWebSearchBtn.disabled = true;
+        if (els.editorWebDownloadBtn) els.editorWebDownloadBtn.disabled = true;
         try {
             const data = await apiRequest(
                 `/api/host/media/search?q=${encodeURIComponent(q)}&limit=8`,
                 'GET',
                 undefined,
-                { applyResponseState: false }
+                { applyResponseState: false, timeoutMs: 30000 }
             );
             const results = data.results || [];
             if (!results.length) {
@@ -1232,6 +1233,7 @@
             showToast(err.message || 'Haku epäonnistui.', 'error');
         } finally {
             if (els.editorWebSearchBtn) els.editorWebSearchBtn.disabled = false;
+            if (els.editorWebDownloadBtn) els.editorWebDownloadBtn.disabled = false;
         }
     }
 
@@ -1419,6 +1421,11 @@
 
     function closeBoardEditor() {
         stopPlaylistPoll();
+        if (activeBatchJobId) {
+            activeBatchJobId = null;
+            els.playlistCancelDownloadBtn?.classList.add('hidden');
+            updatePlaylistStartButtonLabel();
+        }
         if (els.editorPreviewAudio) {
             els.editorPreviewAudio.pause();
         }
@@ -1924,11 +1931,13 @@
                 els.editorClueEndSecInput.value = '';
                 const nextFile = editorAudioFiles.find((f) => f.path === selected);
                 if (nextFile) {
-                    const artistEmptyOrAuto = !clue.artist.trim() || (prevFile && clue.artist.trim() === prevFile.guessed_artist);
-                    const titleEmptyOrAuto = !clue.title.trim() || (prevFile && clue.title.trim() === prevFile.guessed_title) || /^Demo\b/i.test(clue.title.trim());
-                    if (artistEmptyOrAuto && nextFile.guessed_artist) {
-                        clue.artist = nextFile.guessed_artist;
-                        els.editorClueArtistInput.value = nextFile.guessed_artist;
+                    const curArtist = (clue.artist || '').trim();
+                    const curTitle = (clue.title || '').trim();
+                    const artistEmptyOrAuto = !curArtist || (prevFile && curArtist === (prevFile.guessed_artist || ''));
+                    const titleEmptyOrAuto = !curTitle || (prevFile && curTitle === (prevFile.guessed_title || '')) || /^Demo\b/i.test(curTitle);
+                    if (artistEmptyOrAuto) {
+                        clue.artist = nextFile.guessed_artist || '';
+                        els.editorClueArtistInput.value = clue.artist;
                     }
                     if (titleEmptyOrAuto && nextFile.guessed_title) {
                         clue.title = nextFile.guessed_title;
@@ -2110,7 +2119,7 @@
                     '/api/host/media/playlist-inspect',
                     'POST',
                     { url },
-                    { applyResponseState: false }
+                    { applyResponseState: false, timeoutMs: 35000 }
                 );
                 playlistPreviewItems = data.items || [];
                 if (els.playlistCategoryNameInput) {

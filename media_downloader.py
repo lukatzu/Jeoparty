@@ -33,6 +33,12 @@ _NOISE_TAG_RE = re.compile(
 _PIPE_NOISE_RE = re.compile(r"\s*\|\s*(?:official|lyrics|hd|4k).*$", re.IGNORECASE)
 _TOPIC_SUFFIX_RE = re.compile(r"\s*-\s*topic$", re.IGNORECASE)
 _VEVO_SUFFIX_RE = re.compile(r"vevo$", re.IGNORECASE)
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def _clean_error_text(exc: BaseException) -> str:
+    """Strip ANSI escape codes and excess whitespace from yt-dlp error strings."""
+    return _ANSI_ESCAPE_RE.sub("", str(exc)).strip()
 
 
 def validate_media_url(raw_url: str) -> str:
@@ -234,6 +240,7 @@ class MediaDownloader:
         opts = {
             "quiet": True,
             "no_warnings": True,
+            "no_color": True,
             "extract_flat": True,
             "skip_download": True,
             "socket_timeout": 15,
@@ -243,7 +250,7 @@ class MediaDownloader:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 res = ydl.extract_info(f"ytsearch{clamped_limit}:{cleaned}", download=False)
         except Exception as exc:
-            raise RuntimeError(f"Haku epäonnistui: {exc}") from exc
+            raise RuntimeError(f"Haku epäonnistui: {_clean_error_text(exc)}") from exc
 
         entries = (res or {}).get("entries") or []
         out: list[dict[str, Any]] = []
@@ -286,6 +293,7 @@ class MediaDownloader:
         opts = {
             "quiet": True,
             "no_warnings": True,
+            "no_color": True,
             "extract_flat": "in_playlist",
             "skip_download": True,
             "playlistend": clamped_max,
@@ -296,7 +304,7 @@ class MediaDownloader:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(valid_url, download=False)
         except Exception as exc:
-            raise RuntimeError(f"Soittolistan lukeminen epäonnistui: {exc}") from exc
+            raise RuntimeError(f"Soittolistan lukeminen epäonnistui: {_clean_error_text(exc)}") from exc
 
         if not isinstance(info, dict):
             raise ValueError("Soittolistan tietoja ei voitu lukea.")
@@ -378,6 +386,7 @@ class MediaDownloader:
         probe_opts = {
             "quiet": True,
             "no_warnings": True,
+            "no_color": True,
             "noplaylist": True,
             "skip_download": True,
             "socket_timeout": 20,
@@ -386,7 +395,7 @@ class MediaDownloader:
             with yt_dlp.YoutubeDL(probe_opts) as ydl:
                 info = ydl.extract_info(valid_url, download=False)
         except Exception as exc:
-            raise RuntimeError(f"Kappaleen tietojen haku epäonnistui: {exc}") from exc
+            raise RuntimeError(f"Kappaleen tietojen haku epäonnistui: {_clean_error_text(exc)}") from exc
 
         if not isinstance(info, dict):
             raise ValueError("Kappaleen tietoja ei saatu osoitteesta.")
@@ -469,6 +478,7 @@ class MediaDownloader:
         dl_opts = {
             "quiet": True,
             "no_warnings": True,
+            "no_color": True,
             "noplaylist": True,
             "format": "bestaudio/best",
             "outtmpl": outtmpl,
@@ -488,7 +498,7 @@ class MediaDownloader:
                 ydl.download([valid_url])
         except Exception as exc:
             self._cleanup_temp_files(target_dir, temp_token)
-            raise RuntimeError(f"Äänen lataus tai muunnos epäonnistui: {exc}") from exc
+            raise RuntimeError(f"Äänen lataus tai muunnos epäonnistui: {_clean_error_text(exc)}") from exc
 
         if not expected_temp_mp3.is_file():
             self._cleanup_temp_files(target_dir, temp_token)

@@ -95,7 +95,20 @@
             }
         }
 
+        var timeoutMs = Number(opts.timeoutMs);
         var fetchOpts = Object.assign({}, opts, { headers: headers });
+        delete fetchOpts.timeoutMs;
+
+        var controller = null;
+        var timeoutId = null;
+        if (Number.isFinite(timeoutMs) && timeoutMs > 0 && typeof AbortController === 'function' && !fetchOpts.signal) {
+            controller = new AbortController();
+            fetchOpts.signal = controller.signal;
+            timeoutId = setTimeout(function () {
+                controller.abort();
+            }, timeoutMs);
+        }
+
         try {
             var res = await fetch(buildUrl(path), fetchOpts);
             var text = await res.text();
@@ -114,11 +127,16 @@
             }
             return { ok: res.ok, status: res.status, data: parsed };
         } catch (err) {
+            var timedOut = Boolean(controller && controller.signal.aborted);
             return {
                 ok: false,
                 status: 0,
-                error: err && err.message ? err.message : 'Verkkovirhe'
+                error: timedOut
+                    ? 'Pyyntö aikakatkaistiin. Tarkista verkkoyhteys ja yritä uudelleen.'
+                    : (err && err.message ? err.message : 'Verkkovirhe')
             };
+        } finally {
+            if (timeoutId) clearTimeout(timeoutId);
         }
     }
 
@@ -146,6 +164,9 @@
         var fetchOpts = { method: method || 'POST' };
         if (payload !== undefined) {
             fetchOpts.body = JSON.stringify(payload);
+        }
+        if (opts.timeoutMs) {
+            fetchOpts.timeoutMs = opts.timeoutMs;
         }
         var result = await apiFetch(path, fetchOpts);
         if (result && result.ok === false) {
