@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Jeoparty — Tiimin painike</title>
+    <title data-i18n="play.page_title">Jeoparty — Tiimin painike</title>
     <link rel="stylesheet" href="/static/css/theme.css">
     <link rel="stylesheet" href="/static/css/controls.css">
 </head>
@@ -15,19 +15,20 @@
         <section id="joinScreen" class="play-join-wrap hidden" aria-label="Tiimin liittyminen">
             <div class="join-card">
                 <div class="join-card__brand">
-                    <span class="hero-eyebrow hero-eyebrow--compact">TIIMIN LIITTYMINEN</span>
+                    <span class="hero-eyebrow hero-eyebrow--compact" data-i18n="play.join_eyebrow">TIIMIN LIITTYMINEN</span>
                     <h1 class="join-card__title gold-text">JEOPARTY</h1>
-                    <p class="join-card__subtitle">Valitse tiimille nimi ja tunnusväri.</p>
+                    <p class="join-card__subtitle" data-i18n="play.join_subtitle">Valitse tiimille nimi ja tunnusväri.</p>
                 </div>
 
                 <form id="joinForm" class="join-form" novalidate>
                     <label class="field-group">
-                        <span class="field-label">Tiimin nimi</span>
+                        <span class="field-label" data-i18n="play.team_name_label">Tiimin nimi</span>
                         <input
                             type="text"
                             id="joinNameInput"
                             class="input-control input-control--lg"
                             placeholder="Esim. Kultakurkut"
+                            data-i18n-placeholder="play.team_name_placeholder"
                             maxlength="32"
                             autocomplete="off"
                             required
@@ -35,13 +36,13 @@
                     </label>
 
                     <div class="field-group">
-                        <span class="field-label">Tiimin väri</span>
+                        <span class="field-label" data-i18n="play.team_color_label">Tiimin väri</span>
                         <div id="joinColorSwatches" class="swatch-row swatch-row--lg" role="radiogroup" aria-label="Tiimin väri"></div>
                     </div>
 
                     <p id="joinErrorMsg" class="inline-error hidden" role="alert"></p>
 
-                    <button type="submit" id="joinSubmitBtn" class="btn btn--gold btn--xl btn--full">
+                    <button type="submit" id="joinSubmitBtn" class="btn btn--gold btn--xl btn--full" data-i18n="play.join_btn">
                         LIITY PELIIN!
                     </button>
                 </form>
@@ -64,7 +65,7 @@
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
                                 </svg>
-                                <span>Vuorossa</span>
+                                <span data-i18n="play.turn_badge">Vuorossa</span>
                             </span>
                         </div>
                     </div>
@@ -72,7 +73,7 @@
 
                 <div class="team-hud__right">
                     <span id="hudScorePill" class="hud-score-pill">0 p</span>
-                    <button type="button" id="leaveTeamBtn" class="hud-leave-btn" title="Poistu tai vaihda tiimiä">
+                    <button type="button" id="leaveTeamBtn" class="hud-leave-btn" title="Poistu tai vaihda tiimiä" data-i18n="play.leave_btn">
                         Poistu
                     </button>
                 </div>
@@ -110,7 +111,7 @@
 
                 <!-- Revealed Song Card (shown when status === 'revealed') -->
                 <article id="playRevealCard" class="play-status-card play-reveal-card hidden">
-                    <span class="eyebrow-label">KAPPALE PALJASTETTU</span>
+                    <span class="eyebrow-label" data-i18n="play.reveal_eyebrow">KAPPALE PALJASTETTU</span>
                     <h2 id="playRevealSong" class="play-reveal-card__song">Artisti — Kappale</h2>
                     <p id="playRevealYear" class="play-reveal-card__year hidden"></p>
                     <div id="playRevealOutcome" class="play-reveal-card__outcome"></div>
@@ -118,7 +119,7 @@
 
                 <!-- Finished Podium Card (shown when phase === 'finished') -->
                 <article id="playFinishedCard" class="play-status-card play-finished-card hidden">
-                    <span class="eyebrow-label">PELI PÄÄTTYI</span>
+                    <span class="eyebrow-label" data-i18n="play.finished_eyebrow">PELI PÄÄTTYI</span>
                     <div id="playFinalRank" class="play-finished-card__rank">#1</div>
                     <h2 id="playFinalTeamName" class="play-finished-card__team">Tiimi</h2>
                     <p id="playFinalScore" class="play-finished-card__score">0 pistettä</p>
@@ -131,17 +132,18 @@
     <!-- LEAVE TEAM CONFIRM MODAL -->
     <div id="leaveConfirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="leaveModalTitle">
         <div class="modal-card">
-            <h2 id="leaveModalTitle" class="modal-card__title">Poistu / Vaihda tiimiä</h2>
-            <p class="modal-card__desc">
+            <h2 id="leaveModalTitle" class="modal-card__title" data-i18n="play.leave_title">Poistu / Vaihda tiimiä</h2>
+            <p class="modal-card__desc" data-i18n="play.leave_desc">
                 Haluatko palata tiimin valintaan? Voit liittyä uudella tai samalla tiimillä.
             </p>
             <div class="modal-actions-row">
-                <button type="button" id="cancelLeaveBtn" class="btn btn--ghost">Jatka peliä</button>
-                <button type="button" id="confirmLeaveBtn" class="btn btn--danger">Vaihda tiimiä</button>
+                <button type="button" id="cancelLeaveBtn" class="btn btn--ghost" data-i18n="play.leave_cancel">Jatka peliä</button>
+                <button type="button" id="confirmLeaveBtn" class="btn btn--danger" data-i18n="play.leave_confirm">Vaihda tiimiä</button>
             </div>
         </div>
     </div>
 
+    <script src="/static/js/i18n.js" defer></script>
     <script src="/static/js/realtime.js" defer></script>
     <script src="/static/js/play.js" defer></script>
 </body>

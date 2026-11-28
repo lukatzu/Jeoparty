@@ -3,18 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Jeoparty — Juontajan ohjauspaneeli</title>
+    <title data-i18n="host.page_title">Jeoparty — Juontajan ohjauspaneeli</title>
     <link rel="stylesheet" href="/static/css/theme.css">
     <link rel="stylesheet" href="/static/css/controls.css">
 </head>
 <body class="studio-backdrop host-page">
-    <h1 class="sr-only">Jeoparty — Juontajan ohjauspaneeli</h1>
+    <h1 class="sr-only" data-i18n="host.page_title">Jeoparty — Juontajan ohjauspaneeli</h1>
 
     <header class="host-header">
         <div class="host-header__brand">
             <a href="/" class="brand-link" title="Etusivulle">
                 <span class="brand-mark gold-text">JEOPARTY</span>
-                <span class="brand-role">JUONTAJA</span>
+                <span class="brand-role" data-i18n="host.brand_role">JUONTAJA</span>
             </a>
             <div class="status-pills">
                 <span id="connStatusPill" class="pill pill--warn">
@@ -36,25 +36,29 @@
         </div>
 
         <nav class="phase-switch" aria-label="Pelin vaihe">
-            <button type="button" class="phase-btn" data-phase="lobby">Aula</button>
-            <button type="button" class="phase-btn" data-phase="board">Pelilauta</button>
-            <button type="button" class="phase-btn" data-phase="finished">Palkintopalli</button>
+            <button type="button" class="phase-btn" data-phase="lobby" data-i18n="host.phase_lobby">Aula</button>
+            <button type="button" class="phase-btn" data-phase="board" data-i18n="host.phase_board">Pelilauta</button>
+            <button type="button" class="phase-btn" data-phase="finished" data-i18n="host.phase_finished">Palkintopalli</button>
         </nav>
 
         <div class="host-header__utils">
+            <div class="lang-switch" role="group" aria-label="Language / Kieli">
+                <button type="button" class="lang-switch__btn is-active" data-lang-btn="fi" aria-pressed="true">FI</button>
+                <button type="button" class="lang-switch__btn" data-lang-btn="en" aria-pressed="false">EN</button>
+            </div>
             <button type="button" id="openBoardEditorBtn" class="btn btn--primary btn--sm">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M12 20h9"></path>
                     <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
                 </svg>
-                <span>Muokkaa lautaa</span>
+                <span data-i18n="host.edit_board_btn">Muokkaa lautaa</span>
             </button>
             <button type="button" id="reloadBoardBtn" class="btn btn--ghost btn--sm">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="23 4 23 10 17 10"></polyline>
                     <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
                 </svg>
-                <span>Lataa lauta</span>
+                <span data-i18n="host.reload_board_btn">Lataa lauta</span>
             </button>
             <button type="button" id="openResetModalBtn" class="btn btn--danger-outline btn--sm">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -62,7 +66,7 @@
                     <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
                     <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
                 </svg>
-                <span>Nollaa peli</span>
+                <span data-i18n="host.reset_game_btn">Nollaa peli</span>
             </button>
         </div>
     </header>
@@ -76,7 +80,7 @@
                 <div class="panel-card lobby-hero-card">
                     <div class="lobby-hero-card__top">
                         <div>
-                            <p class="eyebrow-label">VALMISTELU &amp; AULA</p>
+                            <p class="eyebrow-label" data-i18n="host.lobby_eyebrow">VALMISTELU &amp; AULA</p>
                             <h2 id="lobbyBoardTitle" class="workspace-title">Jeoparty</h2>
                             <p id="lobbyBoardSubtitle" class="workspace-subtitle">Tarkista TV-äänet ja tiimit ennen pelilaudan avaamista.</p>
                         </div>
@@ -84,21 +88,21 @@
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <polygon points="5 3 19 12 5 21 5 3"></polygon>
                             </svg>
-                            <span>ALOITA PELI (AVAA PELILAUTA)</span>
+                            <span data-i18n="host.start_game_btn">ALOITA PELI (AVAA PELILAUTA)</span>
                         </button>
                     </div>
 
                     <div class="readiness-grid">
                         <div class="readiness-item">
-                            <span class="readiness-item__label">Liittyneet tiimit</span>
+                            <span class="readiness-item__label" data-i18n="host.readiness_teams">Liittyneet tiimit</span>
                             <strong id="lobbyTeamCount" class="readiness-item__value">0 tiimiä</strong>
                         </div>
                         <div class="readiness-item">
-                            <span class="readiness-item__label">TV-äänet</span>
+                            <span class="readiness-item__label" data-i18n="host.readiness_audio">TV-äänet</span>
                             <strong id="lobbyAudioReady" class="readiness-item__value">Odottaa aktivointia</strong>
                         </div>
                         <div class="readiness-item">
-                            <span class="readiness-item__label">Pelilaudan laattoja</span>
+                            <span class="readiness-item__label" data-i18n="host.readiness_clues">Pelilaudan laattoja</span>
                             <strong id="lobbyClueCount" class="readiness-item__value">0 laattaa</strong>
                         </div>
                     </div>
@@ -106,8 +110,8 @@
 
                 <div class="panel-card">
                     <div class="panel-card__header">
-                        <h2>Mukana olevat tiimit</h2>
-                        <span class="muted-text">Pelaajat liittyvät osoitteessa <code>/play</code></span>
+                        <h2 data-i18n="host.lobby_teams_heading">Mukana olevat tiimit</h2>
+                        <span class="muted-text" data-i18n-html="host.lobby_teams_join_hint">Pelaajat liittyvät osoitteessa <code>/play</code></span>
                     </div>
                     <div id="lobbyTeamsGrid" class="lobby-teams-grid"></div>
                 </div>
@@ -129,14 +133,14 @@
                         <div class="spoiler-badges">
                             <span id="clueCategoryBadge" class="badge badge--blue">Kategoria</span>
                             <span id="clueValueBadge" class="badge badge--gold">100 p</span>
-                            <span id="clueDdBadge" class="badge badge--dd hidden">TUPLAPOTTI</span>
+                            <span id="clueDdBadge" class="badge badge--dd hidden" data-i18n="host.dd_badge">TUPLAPOTTI</span>
                             <span id="clueHalfBadge" class="badge badge--amber hidden"></span>
                         </div>
                         <span id="clueStatusBadge" class="clue-state-pill">Valmis</span>
                     </div>
                     <div class="spoiler-card__answer">
                         <div class="spoiler-answer-main">
-                            <span class="spoiler-label">VASTAUS (VAIN JUONTAJALLE)</span>
+                            <span class="spoiler-label" data-i18n="host.spoiler_label">VASTAUS (VAIN JUONTAJALLE)</span>
                             <h2 id="clueSpoilerTitle" class="spoiler-song">Artisti — Kappale</h2>
                         </div>
                         <div class="spoiler-details">
@@ -149,24 +153,24 @@
                 <!-- Tuplapotti Wager Panel -->
                 <section id="ddWagerPanel" class="panel-card dd-wager-card hidden" aria-label="Tuplapotin panos">
                     <div class="panel-card__header">
-                        <h2>Tuplapotti — Aseta panos</h2>
+                        <h2 data-i18n="host.dd_wager_heading">Tuplapotti — Aseta panos</h2>
                         <span id="ddWagerRangeText" class="badge badge--gold">100 – 1000 p</span>
                     </div>
                     <div class="dd-wager-form">
                         <label class="field-group">
-                            <span class="field-label">Pelaava tiimi</span>
+                            <span class="field-label" data-i18n="host.dd_team_label">Pelaava tiimi</span>
                             <select id="ddTeamSelect" class="input-control"></select>
                         </label>
                         <label class="field-group">
-                            <span class="field-label">Panos (pisteet)</span>
+                            <span class="field-label" data-i18n="host.dd_wager_label">Panos (pisteet)</span>
                             <input type="number" id="ddWagerInput" class="input-control" step="50" min="0">
                         </label>
                         <div class="dd-presets">
-                            <button type="button" id="ddPresetMinBtn" class="btn btn--ghost btn--sm">Minimi</button>
+                            <button type="button" id="ddPresetMinBtn" class="btn btn--ghost btn--sm" data-i18n="host.dd_min">Minimi</button>
                             <button type="button" id="ddPresetHalfBtn" class="btn btn--ghost btn--sm">50%</button>
-                            <button type="button" id="ddPresetMaxBtn" class="btn btn--ghost btn--sm">Maksimi</button>
+                            <button type="button" id="ddPresetMaxBtn" class="btn btn--ghost btn--sm" data-i18n="host.dd_max">Maksimi</button>
                         </div>
-                        <button type="button" id="lockWagerBtn" class="btn btn--gold">Lukitse panos</button>
+                        <button type="button" id="lockWagerBtn" class="btn btn--gold" data-i18n="host.dd_lock_btn">Lukitse panos</button>
                     </div>
                 </section>
 
@@ -175,7 +179,7 @@
                     <!-- TV Audio Remote -->
                     <section class="panel-card" aria-label="TV-äänentoiston ohjaus">
                         <div class="panel-card__header">
-                            <h2>TV-ääniohjaus</h2>
+                            <h2 data-i18n="host.audio_heading">TV-ääniohjaus</h2>
                             <span id="audioStateBadge" class="audio-pill audio-pill--stopped">
                                 <svg class="pill-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <path d="M9 18V5l12-2v13"></path>
@@ -190,33 +194,33 @@
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <polygon points="5 3 19 12 5 21 5 3"></polygon>
                                 </svg>
-                                <span>Soita / Jatka</span>
+                                <span data-i18n="host.audio_play">Soita / Jatka</span>
                             </button>
                             <button type="button" id="audioPauseBtn" class="btn btn--amber">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <rect x="6" y="4" width="4" height="16"></rect>
                                     <rect x="14" y="4" width="4" height="16"></rect>
                                 </svg>
-                                <span>Tauko</span>
+                                <span data-i18n="host.audio_pause">Tauko</span>
                             </button>
                             <button type="button" id="audioRestartBtn" class="btn btn--ghost">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <polyline points="1 4 1 10 7 10"></polyline>
                                     <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
                                 </svg>
-                                <span>Alusta</span>
+                                <span data-i18n="host.audio_restart">Alusta</span>
                             </button>
                             <button type="button" id="audioStopBtn" class="btn btn--ghost" title="Pysäytä ääni">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <rect x="5" y="5" width="14" height="14" rx="2"></rect>
                                 </svg>
-                                <span>Seis</span>
+                                <span data-i18n="host.audio_stop">Seis</span>
                             </button>
                         </div>
 
                         <div class="audio-progress-block">
                             <div class="audio-progress-meta">
-                                <label for="audioSeekSlider" class="audio-progress-label">Toistokohta</label>
+                                <label for="audioSeekSlider" class="audio-progress-label" data-i18n="host.audio_position">Toistokohta</label>
                                 <span class="audio-time-readout">
                                     <strong id="audioTimeCurrent">0:00</strong>
                                     <span class="muted-text">/</span>
@@ -233,7 +237,7 @@
                                     <span>-10 s</span>
                                 </button>
                                 <button type="button" id="audioSkipFwdBtn" class="btn btn--ghost btn--sm">
-                                    <span>+15 s (Kertosäe)</span>
+                                    <span data-i18n="host.audio_skip_chorus">+15 s (Kertosäe)</span>
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <polyline points="13 17 18 12 13 7"></polyline>
                                         <polyline points="6 17 11 12 6 7"></polyline>
@@ -252,7 +256,7 @@
                                     <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                                     <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                                 </svg>
-                                <span>Äänenvoimakkuus</span>
+                                <span data-i18n="host.audio_volume">Äänenvoimakkuus</span>
                             </label>
                             <input type="range" id="audioVolumeSlider" min="0" max="100" value="80" class="volume-slider">
                             <span id="audioVolumePct" class="volume-pct">80%</span>
@@ -265,7 +269,7 @@
                                     <path d="M12 9v4l2 2"></path>
                                     <path d="M9 2h6"></path>
                                 </svg>
-                                <span>Käynnistä vastausaika</span>
+                                <span data-i18n="host.dd_start_timer">Käynnistä vastausaika</span>
                             </button>
                         </div>
                     </section>
@@ -273,14 +277,14 @@
                     <!-- Buzzer Controls -->
                     <section class="panel-card" aria-label="Painikkeiden hallinta">
                         <div class="panel-card__header">
-                            <h2>Tiimien painikkeet</h2>
+                            <h2 data-i18n="host.buzzers_heading">Tiimien painikkeet</h2>
                             <span id="buzzersStateBadge" class="badge badge--muted">Lukittu</span>
                         </div>
                         <div class="buzzer-controls-stack">
                             <button type="button" id="toggleBuzzersBtn" class="btn btn--primary btn--lg btn--full">
                                 Avaa painikkeet
                             </button>
-                            <button type="button" id="clearBuzzBtn" class="btn btn--ghost btn--full hidden">
+                            <button type="button" id="clearBuzzBtn" class="btn btn--ghost btn--full hidden" data-i18n="host.buzzers_clear_btn">
                                 Peru painallus (ei rangaistusta)
                             </button>
                             <p id="buzzerEligibilityNote" class="muted-text"></p>
@@ -294,12 +298,12 @@
                         <div class="answering-team">
                             <span id="answeringTeamDot" class="team-dot"></span>
                             <div>
-                                <span class="eyebrow-label">VASTAAVA TIIMI</span>
+                                <span class="eyebrow-label" data-i18n="host.answering_eyebrow">VASTAAVA TIIMI</span>
                                 <h2 id="answeringTeamName" class="answering-team__name">Tiimi</h2>
                             </div>
                         </div>
                         <div class="timer-display" id="hostTimerDisplay">
-                            <span class="timer-display__label">Vastausaika</span>
+                            <span class="timer-display__label" data-i18n="host.timer_label">Vastausaika</span>
                             <strong id="hostTimerValue" class="timer-display__value">-- s</strong>
                         </div>
                     </div>
@@ -310,15 +314,15 @@
 
                     <div class="judge-actions">
                         <button type="button" id="judgeFullBtn" class="judge-btn judge-btn--full">
-                            <span class="judge-btn__label">OIKEIN</span>
+                            <span class="judge-btn__label" data-i18n="host.judge_full">OIKEIN</span>
                             <span id="judgeFullDelta" class="judge-btn__delta">+0 p</span>
                         </button>
                         <button type="button" id="judgeHalfBtn" class="judge-btn judge-btn--half">
-                            <span class="judge-btn__label">PUOLIKAS</span>
+                            <span class="judge-btn__label" data-i18n="host.judge_half">PUOLIKAS</span>
                             <span id="judgeHalfDelta" class="judge-btn__delta">+0 p</span>
                         </button>
                         <button type="button" id="judgeWrongBtn" class="judge-btn judge-btn--wrong">
-                            <span class="judge-btn__label">VÄÄRIN</span>
+                            <span class="judge-btn__label" data-i18n="host.judge_wrong">VÄÄRIN</span>
                             <span id="judgeWrongDelta" class="judge-btn__delta">0 p</span>
                         </button>
                     </div>
@@ -328,16 +332,16 @@
                 <section id="awaitingResumePanel" class="panel-card resume-card hidden" aria-label="Ryöstön jatkaminen">
                     <div class="resume-card__info">
                         <div>
-                            <p class="eyebrow-label">RYÖSTÖMAHDOLLISUUS</p>
+                            <p class="eyebrow-label" data-i18n="host.steal_eyebrow">RYÖSTÖMAHDOLLISUUS</p>
                             <h2 id="lastJudgmentText" class="resume-card__summary">Viimeisin tuomio</h2>
                         </div>
                         <span id="unlockedCountBadge" class="badge badge--gold">0 tiimiä jäljellä</span>
                     </div>
                     <div class="resume-card__actions">
-                        <button type="button" id="resumeStealBtn" class="btn btn--gold btn--lg">
+                        <button type="button" id="resumeStealBtn" class="btn btn--gold btn--lg" data-i18n="host.steal_resume_btn">
                             JATKA RYÖSTÖÖN (soita &amp; avaa painikkeet)
                         </button>
-                        <button type="button" id="resumeRevealBtn" class="btn btn--ghost">
+                        <button type="button" id="resumeRevealBtn" class="btn btn--ghost" data-i18n="host.steal_reveal_btn">
                             PALJASTA VASTAUS
                         </button>
                     </div>
@@ -346,10 +350,10 @@
                 <!-- Clue Footer -->
                 <footer class="clue-footer">
                     <div class="clue-footer__left">
-                        <button type="button" id="revealClueBtn" class="btn btn--primary">
+                        <button type="button" id="revealClueBtn" class="btn btn--primary" data-i18n="host.reveal_btn">
                             Paljasta vastaus
                         </button>
-                        <button type="button" id="cancelClueBtn" class="btn btn--danger-outline">
+                        <button type="button" id="cancelClueBtn" class="btn btn--danger-outline" data-i18n="host.cancel_clue_btn">
                             Peruuta laatta
                         </button>
                     </div>
@@ -360,7 +364,7 @@
                             <rect x="14" y="14" width="7" height="7"></rect>
                             <rect x="3" y="14" width="7" height="7"></rect>
                         </svg>
-                        <span>TAKAISIN PELILAUDALLE</span>
+                        <span data-i18n="host.back_to_board_btn">TAKAISIN PELILAUDALLE</span>
                     </button>
                 </footer>
             </div>
@@ -370,12 +374,12 @@
                 <div class="panel-card podium-panel">
                     <div class="podium-panel__header">
                         <div>
-                            <p class="eyebrow-label">LOPPUTULOKSET</p>
-                            <h2 class="workspace-title gold-text">Palkintopalli</h2>
+                            <p class="eyebrow-label" data-i18n="host.finished_eyebrow">LOPPUTULOKSET</p>
+                            <h2 class="workspace-title gold-text" data-i18n="host.finished_title">Palkintopalli</h2>
                         </div>
                         <div class="podium-panel__actions">
-                            <button type="button" id="finishedBackBoardBtn" class="btn btn--ghost">Palaa pelilaudalle</button>
-                            <button type="button" id="finishedNewGameBtn" class="btn btn--gold">Uusi peli</button>
+                            <button type="button" id="finishedBackBoardBtn" class="btn btn--ghost" data-i18n="host.finished_back">Palaa pelilaudalle</button>
+                            <button type="button" id="finishedNewGameBtn" class="btn btn--gold" data-i18n="host.finished_new_game">Uusi peli</button>
                         </div>
                     </div>
                     <div id="finishedRankingsList" class="podium-list"></div>
@@ -388,15 +392,15 @@
             <!-- Teams & Score Manager -->
             <section class="panel-card sidebar-card">
                 <div class="panel-card__header">
-                    <h2>Tiimit ja pisteet</h2>
+                    <h2 data-i18n="host.sidebar_teams">Tiimit ja pisteet</h2>
                     <span id="sidebarTeamCount" class="badge badge--blue">0</span>
                 </div>
 
                 <form id="addTeamForm" class="add-team-form">
-                    <label for="newTeamNameInput" class="field-label">Uusi tiimi</label>
+                    <label for="newTeamNameInput" class="field-label" data-i18n="host.new_team_label">Uusi tiimi</label>
                     <div class="add-team-row">
-                        <input type="text" id="newTeamNameInput" class="input-control" placeholder="Esim. Kultakurkut" maxlength="32" required>
-                        <button type="submit" class="btn btn--gold">Lisää</button>
+                        <input type="text" id="newTeamNameInput" class="input-control" placeholder="Esim. Kultakurkut" data-i18n-placeholder="host.new_team_placeholder" maxlength="32" required>
+                        <button type="submit" class="btn btn--gold" data-i18n="host.add_btn">Lisää</button>
                     </div>
                     <div id="newTeamSwatches" class="swatch-row" role="radiogroup" aria-label="Tiimin väri"></div>
                 </form>
@@ -407,34 +411,45 @@
             <!-- Settings Card -->
             <section class="panel-card sidebar-card">
                 <div class="panel-card__header">
-                    <h2>Peliasetukset</h2>
+                    <h2 data-i18n="host.settings_heading">Peliasetukset</h2>
                 </div>
                 <div class="settings-list">
                     <label class="toggle-row" for="negativePenaltyToggle">
                         <div>
-                            <span class="toggle-row__title">Miinuspisteet väärästä vastauksesta</span>
-                            <span class="toggle-row__desc">Vähentää laatan pistearvon väärästä vastauksesta.</span>
+                            <span class="toggle-row__title" data-i18n="host.setting_penalty_title">Miinuspisteet väärästä vastauksesta</span>
+                            <span class="toggle-row__desc" data-i18n="host.setting_penalty_desc">Vähentää laatan pistearvon väärästä vastauksesta.</span>
                         </div>
                         <input type="checkbox" id="negativePenaltyToggle" class="toggle-checkbox">
                     </label>
 
                     <label class="number-setting-row" for="answerTimerInput">
                         <div>
-                            <span class="toggle-row__title">Vastausaika (s)</span>
-                            <span class="toggle-row__desc">Aikaraja painalluksen jälkeen (3–60 s).</span>
+                            <span class="toggle-row__title" data-i18n="host.setting_timer_title">Vastausaika (s)</span>
+                            <span class="toggle-row__desc" data-i18n="host.setting_timer_desc">Aikaraja painalluksen jälkeen (3–60 s).</span>
                         </div>
                         <div class="timer-stepper">
                             <input type="number" id="answerTimerInput" class="input-control input-control--compact" min="3" max="60" step="1" value="10">
                         </div>
                     </label>
+
+                    <div class="number-setting-row">
+                        <div>
+                            <span class="toggle-row__title" data-i18n="host.setting_lang_title">Kieli / Language</span>
+                            <span class="toggle-row__desc" data-i18n="host.setting_lang_desc">Vaihtaa kaikkien ruutujen (TV, juontaja, pelaajat) kielen reaaliajassa.</span>
+                        </div>
+                        <div class="lang-switch" role="group" aria-label="Language / Kieli">
+                            <button type="button" class="lang-switch__btn is-active" data-lang-btn="fi" aria-pressed="true">FI</button>
+                            <button type="button" class="lang-switch__btn" data-lang-btn="en" aria-pressed="false">EN</button>
+                        </div>
+                    </div>
                 </div>
             </section>
 
             <!-- Live Event Log -->
             <section class="panel-card sidebar-card">
                 <div class="panel-card__header">
-                    <h2>Tapahtumaloki</h2>
-                    <span class="muted-text">Reaaliaikainen</span>
+                    <h2 data-i18n="host.event_log_heading">Tapahtumaloki</h2>
+                    <span class="muted-text" data-i18n="host.event_log_live">Reaaliaikainen</span>
                 </div>
                 <ul id="eventLogList" class="event-log" aria-live="polite"></ul>
             </section>
@@ -444,18 +459,18 @@
     <!-- RESET GAME MODAL -->
     <div id="resetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
         <div class="modal-card">
-            <h2 id="resetModalTitle" class="modal-card__title">Nollaa peli</h2>
-            <p class="modal-card__desc">
+            <h2 id="resetModalTitle" class="modal-card__title" data-i18n="host.reset_title">Nollaa peli</h2>
+            <p class="modal-card__desc" data-i18n="host.reset_desc">
                 Valitse haluatko nollata vain pisteet ja pelilaudan, vai poistaa myös kaikki liittyneet tiimit.
             </p>
             <div class="modal-actions-stack">
-                <button type="button" id="resetKeepTeamsBtn" class="btn btn--gold btn--full">
+                <button type="button" id="resetKeepTeamsBtn" class="btn btn--gold btn--full" data-i18n="host.reset_keep">
                     Nollaa pisteet (pidä tiimit)
                 </button>
-                <button type="button" id="resetClearTeamsBtn" class="btn btn--danger btn--full">
+                <button type="button" id="resetClearTeamsBtn" class="btn btn--danger btn--full" data-i18n="host.reset_clear">
                     Tyhjennä kaikki tiimit
                 </button>
-                <button type="button" id="closeResetModalBtn" class="btn btn--ghost btn--full">
+                <button type="button" id="closeResetModalBtn" class="btn btn--ghost btn--full" data-i18n="common.cancel">
                     Peruuta
                 </button>
             </div>
@@ -465,24 +480,24 @@
     <!-- EDIT TEAM MODAL -->
     <div id="editTeamModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editTeamModalTitle">
         <div class="modal-card">
-            <h2 id="editTeamModalTitle" class="modal-card__title">Muokkaa tiimiä</h2>
+            <h2 id="editTeamModalTitle" class="modal-card__title" data-i18n="host.edit_team_title">Muokkaa tiimiä</h2>
             <form id="editTeamForm" class="modal-form">
                 <input type="hidden" id="editTeamIdInput">
                 <label class="field-group">
-                    <span class="field-label">Tiimin nimi</span>
+                    <span class="field-label" data-i18n="host.edit_team_name">Tiimin nimi</span>
                     <input type="text" id="editTeamNameInput" class="input-control" maxlength="32" required>
                 </label>
                 <label class="field-group">
-                    <span class="field-label">Pisteet</span>
+                    <span class="field-label" data-i18n="host.edit_team_score">Pisteet</span>
                     <input type="number" id="editTeamScoreInput" class="input-control" step="50" required>
                 </label>
                 <div class="field-group">
-                    <span class="field-label">Väri</span>
+                    <span class="field-label" data-i18n="host.edit_team_color">Väri</span>
                     <div id="editTeamSwatches" class="swatch-row"></div>
                 </div>
                 <div class="modal-actions-row">
-                    <button type="button" id="closeEditTeamModalBtn" class="btn btn--ghost">Peruuta</button>
-                    <button type="submit" class="btn btn--gold">Tallenna</button>
+                    <button type="button" id="closeEditTeamModalBtn" class="btn btn--ghost" data-i18n="common.cancel">Peruuta</button>
+                    <button type="submit" class="btn btn--gold" data-i18n="common.save">Tallenna</button>
                 </div>
             </form>
         </div>
@@ -491,11 +506,11 @@
     <!-- CONFIRM ACTION MODAL -->
     <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
         <div class="modal-card">
-            <h2 id="confirmModalTitle" class="modal-card__title">Vahvista toiminto</h2>
+            <h2 id="confirmModalTitle" class="modal-card__title" data-i18n="host.confirm_title">Vahvista toiminto</h2>
             <p id="confirmModalDesc" class="modal-card__desc"></p>
             <div class="modal-actions-row">
-                <button type="button" id="confirmCancelBtn" class="btn btn--ghost">Peruuta</button>
-                <button type="button" id="confirmOkBtn" class="btn btn--danger">Vahvista</button>
+                <button type="button" id="confirmCancelBtn" class="btn btn--ghost" data-i18n="common.cancel">Peruuta</button>
+                <button type="button" id="confirmOkBtn" class="btn btn--danger" data-i18n="common.confirm">Vahvista</button>
             </div>
         </div>
     </div>
@@ -505,12 +520,12 @@
         <div class="modal-card modal-card--editor">
             <header class="editor-modal__header">
                 <div>
-                    <p class="eyebrow-label">PELILAUDAN MUOKKAIN</p>
-                    <h2 id="boardEditorTitle" class="modal-card__title">Pelilauta &amp; Kappaleet</h2>
+                    <p class="eyebrow-label" data-i18n="editor.eyebrow">PELILAUDAN MUOKKAIN</p>
+                    <h2 id="boardEditorTitle" class="modal-card__title" data-i18n="editor.title">Pelilauta &amp; Kappaleet</h2>
                 </div>
                 <div class="editor-modal__header-actions">
                     <span id="editorAudioFileCount" class="badge badge--blue">0 äänitiedostoa</span>
-                    <button type="button" id="editorAutoGenerateBtn" class="btn btn--primary btn--sm">
+                    <button type="button" id="editorAutoGenerateBtn" class="btn btn--primary btn--sm" data-i18n="editor.autogen_btn">
                         Luo lauta musiikkikansiosta
                     </button>
                     <button type="button" id="rescanAudioFilesBtn" class="btn btn--ghost btn--sm">
@@ -518,69 +533,69 @@
                             <polyline points="23 4 23 10 17 10"></polyline>
                             <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
                         </svg>
-                        <span>Skannaa kansiot</span>
+                        <span data-i18n="editor.rescan_btn">Skannaa kansiot</span>
                     </button>
-                    <button type="button" id="closeBoardEditorBtn" class="btn btn--ghost btn--sm">Sulje</button>
+                    <button type="button" id="closeBoardEditorBtn" class="btn btn--ghost btn--sm" data-i18n="common.close">Sulje</button>
                 </div>
             </header>
 
             <section class="editor-board-meta" aria-label="Pelilaudan perustiedot">
                 <label class="field-group">
-                    <span class="field-label">Laudan otsikko</span>
+                    <span class="field-label" data-i18n="editor.board_title_label">Laudan otsikko</span>
                     <input type="text" id="editorBoardTitleInput" class="input-control" placeholder="JEOPARTY">
                 </label>
                 <label class="field-group">
-                    <span class="field-label">Alaotsikko</span>
-                    <input type="text" id="editorBoardSubtitleInput" class="input-control" placeholder="Arvaa kappale ja artisti">
+                    <span class="field-label" data-i18n="editor.board_subtitle_label">Alaotsikko</span>
+                    <input type="text" id="editorBoardSubtitleInput" class="input-control" placeholder="Arvaa kappale ja artisti" data-i18n-placeholder="editor.board_subtitle_ph">
                 </label>
                 <div class="editor-meta-actions">
-                    <button type="button" id="editorAddCategoryBtn" class="btn btn--ghost btn--sm">+ Lisää kategoria</button>
-                    <button type="button" id="editorAddRowBtn" class="btn btn--ghost btn--sm">+ Lisää pistetaso</button>
-                    <button type="button" id="editorOpenSavedBoardsBtn" class="btn btn--ghost btn--sm">Tallennetut laudat</button>
-                    <button type="button" id="editorOpenPlaylistImportBtn" class="btn btn--primary btn--sm">Tuo soittolista</button>
+                    <button type="button" id="editorAddCategoryBtn" class="btn btn--ghost btn--sm" data-i18n="editor.add_cat_btn">+ Lisää kategoria</button>
+                    <button type="button" id="editorAddRowBtn" class="btn btn--ghost btn--sm" data-i18n="editor.add_row_btn">+ Lisää pistetaso</button>
+                    <button type="button" id="editorOpenSavedBoardsBtn" class="btn btn--ghost btn--sm" data-i18n="editor.saved_boards_btn">Tallennetut laudat</button>
+                    <button type="button" id="editorOpenPlaylistImportBtn" class="btn btn--primary btn--sm" data-i18n="editor.import_playlist_btn">Tuo soittolista</button>
                 </div>
             </section>
 
             <section id="editorSavedBoardsPanel" class="editor-playlist-panel hidden" aria-label="Tallennetut pelilaudat">
                 <div class="editor-playlist-panel__head">
-                    <strong>Tallennetut pelilaudat</strong>
-                    <button type="button" id="closeSavedBoardsPanelBtn" class="btn btn--ghost btn--sm">Sulje</button>
+                    <strong data-i18n="editor.saved_panel_heading">Tallennetut pelilaudat</strong>
+                    <button type="button" id="closeSavedBoardsPanelBtn" class="btn btn--ghost btn--sm" data-i18n="common.close">Sulje</button>
                 </div>
                 <div class="editor-web-row">
-                    <input type="text" id="savedBoardNameInput" class="input-control" maxlength="64" placeholder="Anna tallennukselle nimi (esim. Ysäri-ilta)">
-                    <button type="button" id="saveNamedBoardBtn" class="btn btn--gold btn--sm">Tallenna nimellä</button>
+                    <input type="text" id="savedBoardNameInput" class="input-control" maxlength="64" placeholder="Anna tallennukselle nimi (esim. Ysäri-ilta)" data-i18n-placeholder="editor.saved_name_ph">
+                    <button type="button" id="saveNamedBoardBtn" class="btn btn--gold btn--sm" data-i18n="editor.save_as_btn">Tallenna nimellä</button>
                 </div>
                 <div id="savedBoardsList" class="saved-boards-list"></div>
             </section>
 
             <section id="editorPlaylistPanel" class="editor-playlist-panel hidden" aria-label="Tuo YouTube-soittolista kategoriaksi">
                 <div class="editor-playlist-panel__head">
-                    <strong>Tuo YouTube- tai verkkosoittolista MP3-kategoriaksi</strong>
-                    <button type="button" id="closePlaylistPanelBtn" class="btn btn--ghost btn--sm">Sulje</button>
+                    <strong data-i18n="editor.playlist_heading">Tuo YouTube- tai verkkosoittolista MP3-kategoriaksi</strong>
+                    <button type="button" id="closePlaylistPanelBtn" class="btn btn--ghost btn--sm" data-i18n="common.close">Sulje</button>
                 </div>
                 <div class="editor-web-row">
                     <input type="url" id="playlistUrlInput" class="input-control" placeholder="https://www.youtube.com/playlist?list=...">
-                    <button type="button" id="playlistInspectBtn" class="btn btn--primary btn--sm">Hae lista</button>
+                    <button type="button" id="playlistInspectBtn" class="btn btn--primary btn--sm" data-i18n="editor.playlist_fetch_btn">Hae lista</button>
                 </div>
                 <div id="playlistImportStatus" class="editor-web-status hidden"></div>
                 <div id="playlistPreviewWrap" class="playlist-preview-wrap hidden">
                     <div class="editor-two-col">
                         <label class="field-group">
-                            <span class="field-label">Kategorian nimi</span>
-                            <input type="text" id="playlistCategoryNameInput" class="input-control" placeholder="Esim. Suomi-hittejä">
+                            <span class="field-label" data-i18n="editor.playlist_cat_label">Kategorian nimi</span>
+                            <input type="text" id="playlistCategoryNameInput" class="input-control" placeholder="Esim. Suomi-hittejä" data-i18n-placeholder="editor.playlist_cat_ph">
                         </label>
                         <label class="field-group">
-                            <span class="field-label">Kohdekategoria</span>
+                            <span class="field-label" data-i18n="editor.playlist_target_label">Kohdekategoria</span>
                             <select id="playlistTargetModeSelect" class="input-control">
-                                <option value="new">Luo uusi kategoria</option>
-                                <option value="current">Korvaa valittu kategoria</option>
+                                <option value="new" data-i18n="editor.playlist_target_new">Luo uusi kategoria</option>
+                                <option value="current" data-i18n="editor.playlist_target_cur">Korvaa valittu kategoria</option>
                             </select>
                         </label>
                     </div>
                     <div class="playlist-toolbar">
-                        <button type="button" id="playlistSelectFirst5Btn" class="btn btn--ghost btn--sm">Valitse 5 ensimmäistä</button>
-                        <button type="button" id="playlistRandom5Btn" class="btn btn--ghost btn--sm">Arvo 5</button>
-                        <button type="button" id="playlistClearSelBtn" class="btn btn--ghost btn--sm">Tyhjennä</button>
+                        <button type="button" id="playlistSelectFirst5Btn" class="btn btn--ghost btn--sm" data-i18n="editor.playlist_first5">Valitse 5 ensimmäistä</button>
+                        <button type="button" id="playlistRandom5Btn" class="btn btn--ghost btn--sm" data-i18n="editor.playlist_random5">Arvo 5</button>
+                        <button type="button" id="playlistClearSelBtn" class="btn btn--ghost btn--sm" data-i18n="editor.playlist_clear">Tyhjennä</button>
                     </div>
                     <div id="playlistItemsList" class="playlist-items-list"></div>
                     <div id="playlistProgressWrap" class="playlist-progress-wrap hidden">
@@ -591,7 +606,7 @@
                     </div>
                     <div class="playlist-actions-row">
                         <button type="button" id="playlistStartDownloadBtn" class="btn btn--gold btn--sm">Lataa valitut (MP3)</button>
-                        <button type="button" id="playlistCancelDownloadBtn" class="btn btn--danger-outline btn--sm hidden">Peruuta lataus</button>
+                        <button type="button" id="playlistCancelDownloadBtn" class="btn btn--danger-outline btn--sm hidden" data-i18n="editor.playlist_cancel_btn">Peruuta lataus</button>
                     </div>
                 </div>
             </section>
@@ -605,27 +620,27 @@
                     <form id="editorClueForm" class="editor-clue-form">
                         <div class="editor-inspector__top">
                             <span id="editorSelectedClueLabel" class="badge badge--gold">Valitse laatta</span>
-                            <button type="button" id="editorDeleteClueBtn" class="btn btn--danger-outline btn--sm">Poista laatta</button>
+                            <button type="button" id="editorDeleteClueBtn" class="btn btn--danger-outline btn--sm" data-i18n="editor.delete_clue_btn">Poista laatta</button>
                         </div>
 
                         <label class="field-group">
-                            <span class="field-label">Äänitiedosto / lähde</span>
+                            <span class="field-label" data-i18n="editor.audio_source_label">Äänitiedosto / lähde</span>
                             <select id="editorClueAudioFileSelect" class="input-control"></select>
                         </label>
 
                         <div class="editor-autofill-row">
-                            <button type="button" id="editorAutofillMetaBtn" class="btn btn--ghost btn--sm">
+                            <button type="button" id="editorAutofillMetaBtn" class="btn btn--ghost btn--sm" data-i18n="editor.autofill_btn">
                                 Täytä artisti &amp; kappale tiedostonimestä
                             </button>
                         </div>
 
                         <div class="editor-web-fetch-box">
                             <label class="field-group" for="editorWebQueryInput">
-                                <span class="field-label">Hae YouTubesta tai liitä linkki → MP3</span>
+                                <span class="field-label" data-i18n="editor.web_fetch_label">Hae YouTubesta tai liitä linkki → MP3</span>
                                 <div class="editor-web-row">
-                                    <input type="text" id="editorWebQueryInput" class="input-control" placeholder="Artisti - Kappale tai https://youtube.com/...">
-                                    <button type="button" id="editorWebSearchBtn" class="btn btn--ghost btn--sm">Hae</button>
-                                    <button type="button" id="editorWebDownloadBtn" class="btn btn--primary btn--sm">Lataa MP3</button>
+                                    <input type="text" id="editorWebQueryInput" class="input-control" placeholder="Artisti - Kappale tai https://youtube.com/..." data-i18n-placeholder="editor.web_query_ph">
+                                    <button type="button" id="editorWebSearchBtn" class="btn btn--ghost btn--sm" data-i18n="editor.web_search_btn">Hae</button>
+                                    <button type="button" id="editorWebDownloadBtn" class="btn btn--primary btn--sm" data-i18n="editor.web_dl_btn">Lataa MP3</button>
                                 </div>
                             </label>
                             <div id="editorWebFetchStatus" class="editor-web-status hidden"></div>
@@ -634,49 +649,49 @@
 
                         <div class="editor-two-col">
                             <label class="field-group">
-                                <span class="field-label">Pistearvo</span>
+                                <span class="field-label" data-i18n="editor.clue_value_label">Pistearvo</span>
                                 <input type="number" id="editorClueValueInput" class="input-control" min="50" step="50" required>
                             </label>
                             <label class="editor-checkbox-field" for="editorClueDdCheckbox">
                                 <input type="checkbox" id="editorClueDdCheckbox" class="toggle-checkbox">
-                                <span class="field-label">Tuplapotti</span>
+                                <span class="field-label" data-i18n="editor.clue_dd_label">Tuplapotti</span>
                             </label>
                         </div>
 
                         <div class="editor-two-col">
                             <label class="field-group">
-                                <span class="field-label">Artisti</span>
+                                <span class="field-label" data-i18n="editor.clue_artist_label">Artisti</span>
                                 <input type="text" id="editorClueArtistInput" class="input-control" placeholder="Esim. Arctic Monkeys">
                             </label>
                             <label class="field-group">
-                                <span class="field-label">Kappale</span>
-                                <input type="text" id="editorClueTitleInput" class="input-control" placeholder="Kappaleen nimi">
+                                <span class="field-label" data-i18n="editor.clue_title_label">Kappale</span>
+                                <input type="text" id="editorClueTitleInput" class="input-control" placeholder="Kappaleen nimi" data-i18n-placeholder="editor.clue_title_ph">
                             </label>
                         </div>
 
                         <div class="editor-two-col">
                             <label class="field-group">
-                                <span class="field-label">Vuosi (valinnainen)</span>
+                                <span class="field-label" data-i18n="editor.clue_year_label">Vuosi (valinnainen)</span>
                                 <input type="number" id="editorClueYearInput" class="input-control" min="1900" max="2099" placeholder="2013">
                             </label>
                             <label class="field-group">
-                                <span class="field-label">Alku (s) / Loppu (s, tyhjä = koko biisi)</span>
+                                <span class="field-label" data-i18n="editor.clue_time_label">Alku (s) / Loppu (s, tyhjä = koko biisi)</span>
                                 <div class="editor-time-pair">
                                     <input type="number" id="editorClueStartSecInput" class="input-control" min="0" step="1" value="0" aria-label="Alkuhetki sekunteina">
-                                    <input type="number" id="editorClueEndSecInput" class="input-control" min="1" step="1" placeholder="Koko" aria-label="Loppuhetki sekunteina">
+                                    <input type="number" id="editorClueEndSecInput" class="input-control" min="1" step="1" placeholder="Koko" data-i18n-placeholder="editor.clue_end_ph" aria-label="Loppuhetki sekunteina">
                                 </div>
                             </label>
                         </div>
 
                         <label class="field-group">
-                            <span class="field-label">Vihje / juontajan lisätieto</span>
-                            <input type="text" id="editorClueHintInput" class="input-control" placeholder="Valinnainen vihje juontajalle">
+                            <span class="field-label" data-i18n="editor.clue_hint_label">Vihje / juontajan lisätieto</span>
+                            <input type="text" id="editorClueHintInput" class="input-control" placeholder="Valinnainen vihje juontajalle" data-i18n-placeholder="editor.clue_hint_ph">
                         </label>
 
                         <div class="editor-preview-box">
-                            <span class="field-label">Esikuuntelu (vain juontajan laitteella)</span>
+                            <span class="field-label" data-i18n="editor.preview_label">Esikuuntelu (vain juontajan laitteella)</span>
                             <audio id="editorPreviewAudio" controls preload="none" class="editor-preview-player"></audio>
-                            <button type="button" id="editorSetStartFromPreviewBtn" class="btn btn--ghost btn--sm">
+                            <button type="button" id="editorSetStartFromPreviewBtn" class="btn btn--ghost btn--sm" data-i18n="editor.set_start_btn">
                                 Aseta nykyinen kohta alkuhetkeksi
                             </button>
                         </div>
@@ -685,15 +700,16 @@
             </div>
 
             <footer class="editor-modal__footer">
-                <span class="muted-text">Tallennettu pelilauta päivittyy heti tiedostoon <code>data/board.json</code> ja pelinäkymiin.</span>
+                <span class="muted-text" data-i18n-html="editor.footer_note">Tallennettu pelilauta päivittyy heti tiedostoon <code>data/board.json</code> ja pelinäkymiin.</span>
                 <div class="editor-footer-btns">
-                    <button type="button" id="cancelBoardEditorBtn" class="btn btn--ghost">Peruuta</button>
-                    <button type="button" id="saveBoardEditorBtn" class="btn btn--gold">Tallenna pelilauta</button>
+                    <button type="button" id="cancelBoardEditorBtn" class="btn btn--ghost" data-i18n="common.cancel">Peruuta</button>
+                    <button type="button" id="saveBoardEditorBtn" class="btn btn--gold" data-i18n="editor.save_board_btn">Tallenna pelilauta</button>
                 </div>
             </footer>
         </div>
     </div>
 
+    <script src="/static/js/i18n.js" defer></script>
     <script src="/static/js/realtime.js" defer></script>
     <script src="/static/js/host.js" defer></script>
 </body>

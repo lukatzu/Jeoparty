@@ -864,7 +864,7 @@ class TestDailyDoublePersistenceAndReset(JeopartyTestBase):
 
         self.assertEqual(st["phase"], "board")
         self.assertTrue(st["tv_audio_ready"])
-        self.assertEqual(st["settings"], {"negative_penalty": False, "answer_timer_sec": 17})
+        self.assertEqual(st["settings"], {"negative_penalty": False, "answer_timer_sec": 17, "language": "fi"})
         self.assertEqual(st["played_clue_ids"], ["am_200"])
         self.assertEqual(st["board_control_team_id"], t2["id"])
         self.assertAlmostEqual(st["audio_state"]["volume"], 0.45, places=2)
@@ -1582,6 +1582,26 @@ class TestSavedBoards(JeopartyTestBase):
 
         bad_api = client.get("/api/host/boards/foo.json")
         self.assertEqual(bad_api.status_code, 400)
+
+    def test_language_setting_sync_validation_and_persistence(self) -> None:
+        _, client = self.make_client()
+
+        # Default language is fi
+        st0 = client.get("/api/state?view=public").get_json()
+        self.assertEqual(st0["settings"]["language"], "fi")
+
+        # Switch to English via host settings API
+        resp_en = client.post("/api/host/settings", json={"language": "en"})
+        self.assertEqual(resp_en.status_code, 200)
+        self.assertEqual(resp_en.get_json()["state"]["settings"]["language"], "en")
+
+        # Invalid language rejected
+        resp_bad = client.post("/api/host/settings", json={"language": "sv"})
+        self.assertEqual(resp_bad.status_code, 400)
+
+        # Persists across engine restart
+        restarted = self.make_engine()
+        self.assertEqual(restarted.get_state("public")["settings"]["language"], "en")
 
 
 if __name__ == "__main__":

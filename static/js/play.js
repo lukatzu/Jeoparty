@@ -5,6 +5,7 @@
     'use strict';
 
     const STORAGE_KEY = 'jeoparty_team';
+    const t = (key, vars) => (window.JeopartyI18n ? window.JeopartyI18n.t(key, vars) : key);
     let teamColors = (window.JeopartyRealtime && window.JeopartyRealtime.TEAM_COLORS) || ['#E8C568'];
 
     const ICONS = {
@@ -207,7 +208,7 @@
         }
         els.hudConnDot.className = `hud-conn-dot ${isConnected ? 'is-connected' : 'is-connecting'}`;
         if (els.hudConnText) {
-            els.hudConnText.textContent = isConnected ? 'Live' : 'Yhdistää';
+            els.hudConnText.textContent = isConnected ? t('play.conn_live') : t('play.conn_connecting');
         }
         if (els.hudConnPill) {
             els.hudConnPill.title = isConnected ? 'Yhdistetty peliin' : 'Yhdistetään peliin...';
@@ -253,7 +254,7 @@
         const teamColor = myTeam.color || '#E8C568';
         els.hudTeamDot.style.backgroundColor = teamColor;
         els.hudTeamName.textContent = myTeam.name;
-        els.hudScorePill.textContent = `${myTeam.score} p`;
+        els.hudScorePill.textContent = t('common.points_short', { n: myTeam.score });
         els.hudTurnBadge.classList.toggle('hidden', state.board_control_team_id !== myTeam.id);
     }
 
@@ -281,11 +282,13 @@
         // Context strip during clue
         if (phase === 'clue' && ac) {
             els.clueContextStrip.classList.remove('hidden');
-            els.clueContextCategory.textContent = ac.category_name || 'Kategoria';
-            const valueLabel = ac.is_daily_double && ac.wager ? `Panos ${ac.wager} p` : `${ac.value} p`;
+            els.clueContextCategory.textContent = ac.category_name || t('common.category_fallback');
+            const valueLabel = ac.is_daily_double && ac.wager
+                ? t('play.wager_badge', { wager: ac.wager })
+                : t('common.points_short', { n: ac.value });
             els.clueContextValue.textContent = valueLabel;
             if (ac.half_awarded && ac.remaining_points != null) {
-                els.clueContextSteal.textContent = `Ryöstö: ${ac.remaining_points} p`;
+                els.clueContextSteal.textContent = t('play.steal_badge', { pts: ac.remaining_points });
                 els.clueContextSteal.classList.remove('hidden');
             } else {
                 els.clueContextSteal.classList.add('hidden');
@@ -306,7 +309,7 @@
         const showLateBadge = phase === 'clue' && ac?.status === 'buzzed' && ac.buzzed_team_id !== myTeam.id && lateBuzzDeltaMs != null;
         els.lateReactionBadge.classList.toggle('hidden', !showLateBadge);
         if (showLateBadge) {
-            els.lateReactionBadge.textContent = `Myöhästyit +${lateBuzzDeltaMs} ms`;
+            els.lateReactionBadge.textContent = t('play.late_badge', { ms: lateBuzzDeltaMs });
         }
 
         if (isFinished) {
@@ -314,16 +317,16 @@
                 if (a.rank != null && b.rank != null && a.rank !== b.rank) return a.rank - b.rank;
                 return (b.score || 0) - (a.score || 0);
             });
-            const idx = teams.findIndex((t) => t.id === myTeam.id);
+            const idx = teams.findIndex((tItem) => tItem.id === myTeam.id);
             const rank = myTeam.rank ?? (idx >= 0 ? idx + 1 : 1);
 
             els.playFinalRank.textContent = `#${rank}`;
             els.playFinalRank.className = `play-finished-card__rank ${rank === 1 ? 'is-gold' : rank === 2 ? 'is-silver' : rank === 3 ? 'is-bronze' : ''}`;
             els.playFinalTeamName.textContent = myTeam.name;
-            els.playFinalScore.textContent = `${myTeam.score} pistettä`;
+            els.playFinalScore.textContent = t('play.finished_score', { score: myTeam.score });
             els.playFinalSub.textContent = rank === 1
-                ? 'Voititte Jeopartyn!'
-                : `Sijoitus ${rank} / ${teams.length} tiimistä`;
+                ? t('play.finished_winner')
+                : t('play.finished_rank', { rank, total: teams.length });
             return;
         }
 
@@ -332,9 +335,9 @@
             const artist = rev.artist || ac.artist || '';
             const title = rev.title || ac.title || '';
             const year = rev.year || ac.year || '';
-            els.playRevealSong.textContent = [artist, title].filter(Boolean).join(' — ') || 'Vastaus paljastettu';
+            els.playRevealSong.textContent = [artist, title].filter(Boolean).join(' — ') || t('play.reveal_fallback');
             if (year) {
-                els.playRevealYear.textContent = `Vuosi: ${year}`;
+                els.playRevealYear.textContent = t('common.year_label', { year });
                 els.playRevealYear.classList.remove('hidden');
             } else {
                 els.playRevealYear.classList.add('hidden');
@@ -343,13 +346,13 @@
             const delta = clueStartScore != null ? myTeam.score - clueStartScore : 0;
             if (delta > 0) {
                 els.playRevealOutcome.className = 'play-reveal-card__outcome is-gain';
-                els.playRevealOutcome.textContent = `Teille +${delta} pistettä!`;
+                els.playRevealOutcome.textContent = t('play.reveal_gain', { delta });
             } else if (delta < 0) {
                 els.playRevealOutcome.className = 'play-reveal-card__outcome is-loss';
-                els.playRevealOutcome.textContent = `Teille ${delta} pistettä`;
+                els.playRevealOutcome.textContent = t('play.reveal_loss', { delta });
             } else {
                 els.playRevealOutcome.className = 'play-reveal-card__outcome is-neutral';
-                els.playRevealOutcome.textContent = 'Odotetaan paluuta pelilaudalle...';
+                els.playRevealOutcome.textContent = t('play.reveal_neutral');
             }
             return;
         }
@@ -357,15 +360,15 @@
         if (phase === 'lobby' || phase === 'board') {
             canBuzzNow = false;
             const sub = phase === 'lobby'
-                ? 'Odotetaan pelin alkamista...'
+                ? t('play.wait_lobby')
                 : state.board_control_team_id === myTeam.id
-                    ? 'Teidän vuoronne valita kategoria ja pistearvo!'
-                    : 'Juontaja avaa seuraavan kappaleen pian';
+                    ? t('play.wait_my_turn')
+                    : t('play.wait_other_turn');
             setBuzzerAppearance({
                 modifier: 'buzzer--waiting',
                 disabled: true,
                 iconHtml: ICONS.wait,
-                title: 'ODOTA KAPPALETTA...',
+                title: t('play.wait_title'),
                 sub
             });
             return;
@@ -377,26 +380,26 @@
             if (ac.is_daily_double) {
                 if (ac.daily_double_team_id === myTeam.id) {
                     const hasDeadline = Boolean(ac.answer_deadline);
-                    const wagerText = ac.wager ? `Panos: ${ac.wager} p` : 'Asetetaan panosta...';
+                    const wagerText = ac.wager ? t('play.dd_wager_set', { wager: ac.wager }) : t('play.dd_wager_setting');
                     setBuzzerAppearance({
                         modifier: 'buzzer--daily-double-me',
                         disabled: true,
                         iconHtml: ICONS.star,
-                        title: 'TUPLAPOTTI! SINUN VUOROSI',
+                        title: t('play.dd_my_title'),
                         sub: wagerText,
                         showCountdown: hasDeadline,
                         myColor: myTeam.color
                     });
                     updateCountdownBar();
                 } else {
-                    const ddTeam = (state.teams || []).find((t) => t.id === ac.daily_double_team_id);
-                    const ddName = ddTeam?.name || 'Toinen tiimi';
+                    const ddTeam = (state.teams || []).find((tItem) => tItem.id === ac.daily_double_team_id);
+                    const ddName = ddTeam?.name || t('common.team_fallback');
                     setBuzzerAppearance({
                         modifier: 'buzzer--daily-double-other',
                         disabled: true,
                         iconHtml: ICONS.star,
-                        title: 'TUPLAPOTTI',
-                        sub: `${ddName} pelaa tämän laatan`
+                        title: t('play.dd_other_title'),
+                        sub: t('play.dd_other_sub', { team: ddName })
                     });
                 }
                 return;
@@ -407,8 +410,8 @@
                     modifier: 'buzzer--buzzed-me',
                     disabled: true,
                     iconHtml: ICONS.mic,
-                    title: 'SINUN VUOROSI VASTATA!',
-                    sub: 'Sano artisti ja kappaleen nimi',
+                    title: t('play.buzzed_me_title'),
+                    sub: t('play.buzzed_me_sub'),
                     showCountdown: true,
                     myColor: myTeam.color
                 });
@@ -422,40 +425,43 @@
                         modifier: 'buzzer--half-awarded',
                         disabled: true,
                         iconHtml: ICONS.half,
-                        title: 'SAIT +50%! MUUT VOIVAT RYÖSTÄÄ',
-                        sub: ac.status === 'buzzed' && ac.buzzed_team_name ? `${ac.buzzed_team_name} vastaa...` : 'Odotetaan muita tiimejä'
+                        title: t('play.half_title'),
+                        sub: ac.status === 'buzzed' && ac.buzzed_team_name ? t('play.other_answering', { team: ac.buzzed_team_name }) : t('play.half_wait')
                     });
                 } else {
                     setBuzzerAppearance({
                         modifier: 'buzzer--locked-out',
                         disabled: true,
                         iconHtml: ICONS.lock,
-                        title: 'LUKITTU TÄLLÄ KAPPALEELLA',
-                        sub: ac.status === 'buzzed' && ac.buzzed_team_name ? `${ac.buzzed_team_name} vastaa...` : 'Et voi painaa uudelleen'
+                        title: t('play.locked_title'),
+                        sub: ac.status === 'buzzed' && ac.buzzed_team_name ? t('play.other_answering', { team: ac.buzzed_team_name }) : t('play.locked_sub')
                     });
                 }
                 return;
             }
 
             if (ac.status === 'buzzed') {
-                const winnerName = ac.buzzed_team_name || 'Toinen tiimi';
+                const winnerName = ac.buzzed_team_name || t('common.team_fallback');
                 setBuzzerAppearance({
                     modifier: 'buzzer--buzzed-other',
                     disabled: true,
                     iconHtml: ICONS.mic,
-                    title: `${winnerName} VASTAA...`,
-                    sub: 'Odota tuomiota tai ryöstömahdollisuutta'
+                    title: t('play.buzzed_other_title', { team: winnerName }),
+                    sub: t('play.buzzed_other_sub')
                 });
                 return;
             }
 
             if (ac.buzzers_open) {
+                const isSteal = Boolean(ac.half_awarded) || (ac.locked_out_team_ids?.length || 0) > 0;
                 setBuzzerAppearance({
                     modifier: 'buzzer--ready',
                     disabled: false,
                     iconHtml: ICONS.buzzReady,
-                    title: 'PAINA!',
-                    sub: 'Kun tunnistat kappaleen'
+                    title: isSteal ? t('play.buzz_steal_title') : t('play.buzz_ready_title'),
+                    sub: ac.half_awarded && ac.remaining_points != null
+                        ? t('play.buzz_steal_sub', { pts: ac.remaining_points })
+                        : t('play.buzz_ready_sub')
                 });
                 return;
             }
@@ -464,8 +470,8 @@
                 modifier: 'buzzer--locked-listen',
                 disabled: true,
                 iconHtml: ICONS.music,
-                title: 'KUUNTELE — PAINIKKEET LUKITTU',
-                sub: 'Odota että juontaja avaa painikkeet'
+                title: t('play.buzz_locked_title'),
+                sub: ac.status === 'awaiting_resume' ? t('play.buzz_resume_sub') : t('play.buzz_locked_sub')
             });
         }
     }
@@ -473,6 +479,9 @@
     function applyState(state, meta) {
         if (!state) return;
         currentState = state;
+        if (window.JeopartyI18n && state.settings?.language) {
+            window.JeopartyI18n.setLang(state.settings.language);
+        }
 
         if (Array.isArray(state.team_colors) && state.team_colors.length) {
             const incomingKey = state.team_colors.join(',');

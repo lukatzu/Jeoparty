@@ -365,6 +365,7 @@ def create_app(
             lambda: engine.update_settings(
                 negative_penalty=data.get("negative_penalty"),
                 answer_timer_sec=data.get("answer_timer_sec"),
+                language=data.get("language"),
             ),
         )
 

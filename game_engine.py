@@ -36,6 +36,7 @@ VALID_PHASES = ("lobby", "board", "clue", "finished")
 HOST_SET_PHASES = ("lobby", "board", "finished")
 VALID_AUDIO_ACTIONS = ("play", "pause", "stop", "restart", "volume", "seek", "skip")
 VALID_JUDGMENTS = ("full", "half", "wrong")
+VALID_LANGUAGES = ("fi", "en")
 HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 MAX_EVENTS = 60
 ALLOWED_AUDIO_EXTENSIONS: set[str] = {".wav", ".mp3", ".ogg", ".m4a", ".flac", ".aac", ".opus", ".webm"}
@@ -239,9 +240,13 @@ class GameEngine:
         self._updated_at: float = time.time()
         self._phase: str = "lobby"
         self._tv_audio_ready: bool = False
+        default_lang = os.environ.get("JEOPARTY_LANG", "fi").strip().lower()
+        if default_lang not in VALID_LANGUAGES:
+            default_lang = "fi"
         self._settings: dict[str, Any] = {
             "negative_penalty": True,
             "answer_timer_sec": 10,
+            "language": default_lang,
         }
         self._teams: list[dict[str, Any]] = []
         self._board_control_team_id: str | None = None
@@ -376,6 +381,9 @@ class GameEngine:
             timer_val = raw_settings.get("answer_timer_sec")
             if isinstance(timer_val, int) and not isinstance(timer_val, bool):
                 self._settings["answer_timer_sec"] = max(3, min(60, timer_val))
+            lang_val = raw_settings.get("language")
+            if isinstance(lang_val, str) and lang_val.strip().lower() in VALID_LANGUAGES:
+                self._settings["language"] = lang_val.strip().lower()
 
         raw_teams = data.get("teams")
         restored_teams: list[dict[str, Any]] = []
@@ -1421,6 +1429,7 @@ class GameEngine:
         self,
         negative_penalty: bool | None = None,
         answer_timer_sec: int | None = None,
+        language: str | None = None,
     ) -> None:
         """Update configurable host game rules."""
         with self._lock:
@@ -1435,12 +1444,25 @@ class GameEngine:
                     raise ValueError("Vastausajan tulee olla 3–60 sekuntia.")
                 self._settings["answer_timer_sec"] = timer
 
-            penalty_txt = "päällä" if self._settings["negative_penalty"] else "pois"
-            self._log_event_locked(
-                "ASETUKSET",
-                f"Asetukset päivitetty: miinuspisteet {penalty_txt}, vastausaika {self._settings['answer_timer_sec']} s.",
-                "info",
-            )
+            if language is not None:
+                if not isinstance(language, str) or language.strip().lower() not in VALID_LANGUAGES:
+                    raise ValueError("Kielen tulee olla 'fi' tai 'en'.")
+                self._settings["language"] = language.strip().lower()
+
+            lang = self._settings["language"]
+            if lang == "en":
+                penalty_txt = "on" if self._settings["negative_penalty"] else "off"
+                msg = (
+                    f"Settings updated: negative penalty {penalty_txt}, "
+                    f"answer timer {self._settings['answer_timer_sec']} s, language EN."
+                )
+            else:
+                penalty_txt = "päällä" if self._settings["negative_penalty"] else "pois"
+                msg = (
+                    f"Asetukset päivitetty: miinuspisteet {penalty_txt}, "
+                    f"vastausaika {self._settings['answer_timer_sec']} s, kieli FI."
+                )
+            self._log_event_locked("ASETUKSET", msg, "info")
             self._commit_locked()
 
     def set_tv_audio_ready(self, ready: bool) -> bool:

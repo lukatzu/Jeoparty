@@ -10,6 +10,34 @@
     const iconDefault = document.getElementById('copyIconDefault');
     const iconDone = document.getElementById('copyIconDone');
     const qrBoxEl = document.getElementById('launcherQrBox');
+    const i18n = window.JeopartyI18n;
+    const t = (key, vars) => (i18n ? i18n.t(key, vars) : key);
+
+    // Sync initial language from server state and bind FI/EN buttons
+    if (i18n) {
+        fetch('/api/state?view=public', { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((st) => {
+                if (st?.settings?.language) {
+                    i18n.setLang(st.settings.language);
+                }
+            })
+            .catch(() => {});
+
+        document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const lang = btn.getAttribute('data-lang-btn');
+                if (!lang) return;
+                i18n.setLang(lang);
+                fetch('/api/host/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ language: lang })
+                }).catch(() => {});
+            });
+        });
+    }
+
     if (!copyBtn || !urlEl || !labelEl || !iconDefault || !iconDone) return;
 
     if (qrBoxEl && window.JeopartyQR && typeof window.JeopartyQR.toSvg === 'function') {
@@ -29,13 +57,13 @@
     let resetTimer = null;
 
     function showCopied() {
-        labelEl.textContent = 'Kopioitu!';
+        labelEl.textContent = t('launcher.copied');
         iconDefault.classList.add('hidden');
         iconDone.classList.remove('hidden');
         copyBtn.classList.add('btn--copied');
         clearTimeout(resetTimer);
         resetTimer = setTimeout(() => {
-            labelEl.textContent = 'Kopioi osoite';
+            labelEl.textContent = t('launcher.copy_btn');
             iconDefault.classList.remove('hidden');
             iconDone.classList.add('hidden');
             copyBtn.classList.remove('btn--copied');

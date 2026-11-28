@@ -4,22 +4,29 @@
 (function () {
     'use strict';
 
+    const t = (key, vars) => (window.JeopartyI18n ? window.JeopartyI18n.t(key, vars) : key);
     let teamColors = (window.JeopartyRealtime && window.JeopartyRealtime.TEAM_COLORS) || ['#E8C568'];
 
-    const STATUS_LABELS = {
-        daily_double_wager: 'Tuplapotti: Panos',
-        ready: 'Valmis',
-        playing: 'Kappale soi',
-        buzzed: 'Tiimi vastaa',
-        awaiting_resume: 'Odotetaan ryöstöä',
-        revealed: 'Vastaus paljastettu'
-    };
+    function getStatusLabel(status) {
+        const keyMap = {
+            daily_double_wager: 'host.status_daily_double_wager',
+            ready: 'host.status_ready',
+            playing: 'host.status_playing',
+            buzzed: 'host.status_buzzed',
+            awaiting_resume: 'host.status_awaiting_resume',
+            revealed: 'host.status_revealed'
+        };
+        return keyMap[status] ? t(keyMap[status]) : status;
+    }
 
-    const RESULT_LABELS = {
-        full: 'Oikein',
-        half: 'Puolikas (+50%)',
-        wrong: 'Väärin'
-    };
+    function getResultLabel(result) {
+        const keyMap = {
+            full: 'host.result_full',
+            half: 'host.result_half',
+            wrong: 'host.result_wrong'
+        };
+        return keyMap[result] ? t(keyMap[result]) : (result || '');
+    }
 
     let currentState = null;
     let clockOffsetMs = 0;
@@ -322,7 +329,7 @@
         }
 
         els.connStatusPill.className = `pill ${isConnected ? 'pill--ok' : 'pill--warn'}`;
-        els.connStatusText.textContent = isConnected ? 'Yhdistetty' : 'Yhdistetään...';
+        els.connStatusText.textContent = isConnected ? t('host.conn_ok') : t('host.conn_wait');
     }
 
     function openModal(modalEl) {
@@ -342,11 +349,11 @@
     }
 
     function formatLastJudgment(lj) {
-        if (!lj) return 'Edellinen vastaus tuomittu';
+        if (!lj) return '';
         if (typeof lj === 'string') return lj;
         if (lj.message) return lj.message;
-        const team = lj.team_name || 'Tiimi';
-        const resLabel = RESULT_LABELS[lj.result] || lj.result || '';
+        const team = lj.team_name || t('common.team_fallback');
+        const resLabel = getResultLabel(lj.result);
         const delta = lj.points_delta ?? lj.delta ?? lj.points;
         const deltaStr = typeof delta === 'number' ? ` (${delta > 0 ? '+' : ''}${delta} p)` : '';
         return `${team}: ${resLabel}${deltaStr}`;
@@ -367,14 +374,13 @@
     function renderHeader(state) {
         const audioReady = Boolean(state.tv_audio_ready);
         els.tvAudioPill.className = `pill ${audioReady ? 'pill--ok' : 'pill--warn'}`;
-        els.tvAudioText.textContent = audioReady ? 'TV-äänet päällä' : 'Aktivoi äänet /tv-ruudulla!';
+        els.tvAudioText.textContent = audioReady ? t('host.tv_audio_ok') : t('host.tv_audio_warn');
 
         els.phaseBtns.forEach((btn) => {
             const targetPhase = btn.dataset.phase;
             const isCurrent = state.phase === targetPhase;
             btn.classList.toggle('is-active', isCurrent);
             btn.disabled = state.phase === 'clue' && targetPhase !== state.phase;
-            btn.title = state.phase === 'clue' ? 'Sulje tai paljasta aktiivinen laatta ensin' : '';
         });
     }
 
@@ -384,14 +390,16 @@
         const teams = state.teams || [];
 
         els.lobbyBoardTitle.textContent = state.board_title || 'Jeoparty';
-        els.lobbyBoardSubtitle.textContent = state.board_subtitle || 'Tarkista TV-äänet ja tiimit ennen pelilaudan avaamista.';
-        els.lobbyTeamCount.textContent = `${teams.length} ${teams.length === 1 ? 'tiimi' : 'tiimiä'}`;
-        els.lobbyAudioReady.textContent = state.tv_audio_ready ? 'Valmiina (/tv päällä)' : 'Aktivoi /tv-ruudulla!';
+        els.lobbyBoardSubtitle.textContent = state.board_subtitle || t('host.lobby_default_sub');
+        els.lobbyTeamCount.textContent = teams.length === 1
+            ? t('host.teams_count_one')
+            : t('host.teams_count_many', { n: teams.length });
+        els.lobbyAudioReady.textContent = state.tv_audio_ready ? t('host.audio_ready_val') : t('host.audio_warn_val');
         els.lobbyAudioReady.className = `readiness-item__value ${state.tv_audio_ready ? 'text-green' : 'text-amber'}`;
-        els.lobbyClueCount.textContent = `${totalClues} laattaa (${categories.length} kategoriaa)`;
+        els.lobbyClueCount.textContent = t('host.clues_count_val', { clues: totalClues, cats: categories.length });
 
         if (teams.length === 0) {
-            els.lobbyTeamsGrid.innerHTML = '<p class="empty-state">Ei vielä liittyneitä tiimejä. Lisää tiimit oikealta tai pyydä pelaajia liittymään osoitteessa <code>/play</code>.</p>';
+            els.lobbyTeamsGrid.innerHTML = `<p class="empty-state">${t('host.lobby_teams_empty')}</p>`;
             return;
         }
 
@@ -399,7 +407,7 @@
             <div class="lobby-team-chip" style="--team-color: ${escapeHtml(team.color || '#E8C568')};">
                 <span class="team-dot" style="background-color: ${escapeHtml(team.color || '#E8C568')};"></span>
                 <span class="lobby-team-chip__name">${escapeHtml(team.name)}</span>
-                <span class="lobby-team-chip__score">${team.score} p</span>
+                <span class="lobby-team-chip__score">${escapeHtml(t('common.points_short', { n: team.score }))}</span>
             </div>
         `).join('');
     }
@@ -429,18 +437,18 @@
 
         const controlTeam = getTeamById(state, state.board_control_team_id);
         const turnHtml = controlTeam
-            ? `<span class="board-turn-pill"><span class="team-dot" style="background-color:${escapeHtml(controlTeam.color)}"></span>Vuorossa: <strong>${escapeHtml(controlTeam.name)}</strong></span>`
-            : `<span class="muted-text">Valitse laatta pelilaudalta</span>`;
+            ? `<span class="board-turn-pill"><span class="team-dot" style="background-color:${escapeHtml(controlTeam.color)}"></span>${escapeHtml(t('host.board_turn'))} <strong>${escapeHtml(controlTeam.name)}</strong></span>`
+            : `<span class="muted-text">${escapeHtml(t('host.board_pick_tile'))}</span>`;
 
         if (totalClues > 0 && remainingClues === 0) {
             els.boardStatusBanner.className = 'board-banner board-banner--complete';
             els.boardStatusBanner.innerHTML = `
                 <div>
-                    <strong>Kaikki ${totalClues} laattaa pelattu!</strong>
-                    <span class="muted-text">Peli on valmis palkintopallia varten.</span>
+                    <strong>${escapeHtml(t('host.board_all_played', { total: totalClues }))}</strong>
+                    <span class="muted-text">${escapeHtml(t('host.board_ready_podium'))}</span>
                 </div>
                 <button type="button" id="goToPodiumBtn" class="btn btn--gold">
-                    Kaikki pelattu! Siirry palkintopallille
+                    ${escapeHtml(t('host.board_go_podium'))}
                 </button>
             `;
             document.getElementById('goToPodiumBtn')?.addEventListener('click', () => {
@@ -450,16 +458,16 @@
             els.boardStatusBanner.className = 'board-banner';
             els.boardStatusBanner.innerHTML = `
                 <div class="board-banner__left">
-                    <span class="badge badge--blue">Jäljellä ${remainingClues} / ${totalClues} laattaa</span>
+                    <span class="badge badge--blue">${escapeHtml(t('host.board_remaining', { rem: remainingClues, total: totalClues }))}</span>
                     ${turnHtml}
                 </div>
-                <span class="muted-text">Klikkaa laattaa avataksesi sen TV:ssä</span>
+                <span class="muted-text">${escapeHtml(t('host.board_click_hint'))}</span>
             `;
         }
 
         if (categories.length === 0) {
             els.mirrorBoard.style.gridTemplateColumns = '1fr';
-            els.mirrorBoard.innerHTML = '<div class="panel-card empty-state">Pelilauta on tyhjä. Tarkista board.json ja paina "Lataa lauta".</div>';
+            els.mirrorBoard.innerHTML = `<div class="panel-card empty-state">${escapeHtml(t('host.board_empty'))}</div>`;
             return;
         }
 
@@ -517,27 +525,27 @@
         els.clueDdBadge.classList.toggle('hidden', !isDd);
 
         if (ac.half_awarded) {
-            els.clueHalfBadge.textContent = `Puolikas (+50%) jaettu — jäljellä ${remainingPoints} p`;
+            els.clueHalfBadge.textContent = t('host.half_badge', { pts: remainingPoints });
             els.clueHalfBadge.classList.remove('hidden');
         } else {
             els.clueHalfBadge.classList.add('hidden');
         }
 
-        els.clueStatusBadge.textContent = STATUS_LABELS[status] || status;
+        els.clueStatusBadge.textContent = getStatusLabel(status);
         els.clueStatusBadge.className = `clue-state-pill clue-state-pill--${status}`;
 
-        const spoilerSong = [ac.artist, ac.title].filter(Boolean).join(' — ') || 'Tuntematon kappale';
+        const spoilerSong = [ac.artist, ac.title].filter(Boolean).join(' — ') || t('common.unknown_song');
         els.clueSpoilerTitle.textContent = spoilerSong;
 
         if (ac.year) {
-            els.clueSpoilerYear.textContent = `Vuosi: ${ac.year}`;
+            els.clueSpoilerYear.textContent = t('common.year_label', { year: ac.year });
             els.clueSpoilerYear.classList.remove('hidden');
         } else {
             els.clueSpoilerYear.classList.add('hidden');
         }
 
         if (ac.hint) {
-            els.clueSpoilerHint.textContent = `Vihje: ${ac.hint}`;
+            els.clueSpoilerHint.textContent = t('common.hint_label', { hint: ac.hint });
             els.clueSpoilerHint.classList.remove('hidden');
         } else {
             els.clueSpoilerHint.classList.add('hidden');
@@ -584,13 +592,13 @@
         const audioStatus = audio.status || 'stopped';
         if (audioStatus === 'playing') {
             els.audioStateBadge.className = 'audio-pill audio-pill--playing';
-            els.audioStateText.textContent = 'Soi';
+            els.audioStateText.textContent = t('host.audio_playing');
         } else if (audioStatus === 'paused') {
             els.audioStateBadge.className = 'audio-pill audio-pill--paused';
-            els.audioStateText.textContent = 'Tauko';
+            els.audioStateText.textContent = t('host.audio_paused');
         } else {
             els.audioStateBadge.className = 'audio-pill audio-pill--stopped';
-            els.audioStateText.textContent = 'Pysäytetty';
+            els.audioStateText.textContent = t('host.audio_stopped');
         }
 
         if (!isDraggingVolume && document.activeElement !== els.audioVolumeSlider) {
@@ -607,10 +615,10 @@
 
         // Buzzer Controls
         const buzzersOpen = Boolean(ac.buzzers_open);
-        els.buzzersStateBadge.textContent = buzzersOpen ? 'Auki' : 'Lukittu';
+        els.buzzersStateBadge.textContent = buzzersOpen ? t('host.buzzers_open') : t('host.buzzers_locked');
         els.buzzersStateBadge.className = `badge ${buzzersOpen ? 'badge--green' : 'badge--muted'}`;
 
-        els.toggleBuzzersBtn.textContent = buzzersOpen ? 'Lukitse painikkeet' : 'Avaa painikkeet';
+        els.toggleBuzzersBtn.textContent = buzzersOpen ? t('host.buzzers_lock_btn') : t('host.buzzers_open_btn');
         els.toggleBuzzersBtn.className = `btn btn--lg btn--full ${buzzersOpen ? 'btn--amber' : 'btn--green'}`;
         els.toggleBuzzersBtn.disabled = isDd || status === 'buzzed' || status === 'revealed';
 
@@ -618,9 +626,9 @@
 
         const eligibleTeams = getEligibleTeams(state, ac);
         if (isDd) {
-            els.buzzerEligibilityNote.textContent = 'Tuplapotti: vain valittu tiimi vastaa tähän laattaan.';
+            els.buzzerEligibilityNote.textContent = t('host.buzzers_dd_note');
         } else {
-            els.buzzerEligibilityNote.textContent = `Oikeutettuja tiimejä: ${eligibleTeams.length} / ${(state.teams || []).length}`;
+            els.buzzerEligibilityNote.textContent = t('host.buzzers_eligible_note', { ok: eligibleTeams.length, total: (state.teams || []).length });
         }
 
         // Judging Panel
@@ -652,7 +660,9 @@
         els.awaitingResumePanel.classList.toggle('hidden', !showResume);
         if (showResume) {
             els.lastJudgmentText.textContent = formatLastJudgment(ac.last_judgment);
-            els.unlockedCountBadge.textContent = `${eligibleTeams.length} ${eligibleTeams.length === 1 ? 'tiimi' : 'tiimiä'} jäljellä`;
+            els.unlockedCountBadge.textContent = eligibleTeams.length === 1
+                ? t('host.steal_left_one')
+                : t('host.steal_left_many', { n: eligibleTeams.length });
             els.resumeStealBtn.disabled = eligibleTeams.length === 0;
         }
 
@@ -731,9 +741,9 @@
                     </div>
 
                     <div class="team-item__badges">
-                        ${isAnswering ? '<span class="mini-tag mini-tag--green">VASTAA</span>' : ''}
-                        ${isLocked ? '<span class="mini-tag mini-tag--red">LUKITTU</span>' : ''}
-                        ${hasTurn ? '<span class="mini-tag mini-tag--gold">VUORO</span>' : ''}
+                        ${isAnswering ? `<span class="mini-tag mini-tag--green">${escapeHtml(t('host.tag_answering'))}</span>` : ''}
+                        ${isLocked ? `<span class="mini-tag mini-tag--red">${escapeHtml(t('host.tag_locked'))}</span>` : ''}
+                        ${hasTurn ? `<span class="mini-tag mini-tag--gold">${escapeHtml(t('host.tag_turn'))}</span>` : ''}
                     </div>
 
                     <div class="team-item__controls">
@@ -1009,7 +1019,7 @@
 
         els.editorClueAudioFileSelect.innerHTML = html;
         els.editorClueAudioFileSelect.value = (selectedType === 'demo' || !normalizedSrc) ? '__demo__' : normalizedSrc;
-        els.editorAudioFileCount.textContent = `${editorAudioFiles.length} äänitiedostoa`;
+        els.editorAudioFileCount.textContent = t('editor.files_count', { n: editorAudioFiles.length });
     }
 
     function renderEditorGrid() {
@@ -1355,30 +1365,29 @@
     function renderSavedBoardsList() {
         if (els.editorOpenSavedBoardsBtn) {
             const count = editorSavedBoards.length;
-            els.editorOpenSavedBoardsBtn.textContent = count > 0 ? `Tallennetut laudat (${count})` : 'Tallennetut laudat';
+            els.editorOpenSavedBoardsBtn.textContent = count > 0
+                ? t('editor.saved_boards_btn_count', { n: count })
+                : t('editor.saved_boards_btn');
         }
         if (!els.savedBoardsList) return;
         if (!editorSavedBoards.length) {
-            els.savedBoardsList.innerHTML = '<p class="empty-state">Ei vielä tallennettuja lautoja. Anna nimi yllä ja paina "Tallenna nimellä".</p>';
+            els.savedBoardsList.innerHTML = `<p class="empty-state">${escapeHtml(t('editor.saved_empty'))}</p>`;
             return;
         }
         els.savedBoardsList.innerHTML = editorSavedBoards.map((item) => {
             const dateStr = formatSavedBoardDate(item.saved_at);
-            const metaParts = [
-                `${item.category_count || 0} kat`,
-                `${item.clue_count || 0} laattaa`
-            ];
-            if (dateStr) metaParts.push(dateStr);
+            const metaText = t('editor.saved_meta', { cats: item.category_count || 0, clues: item.clue_count || 0 })
+                + (dateStr ? ` • ${dateStr}` : '');
             return `
                 <div class="saved-board-row" data-board-id="${escapeHtml(item.id)}" data-board-name="${escapeHtml(item.name)}">
                     <div class="saved-board-row__info">
                         <span class="saved-board-row__name">${escapeHtml(item.name)}</span>
-                        <span class="saved-board-row__meta">${escapeHtml(metaParts.join(' • '))}</span>
+                        <span class="saved-board-row__meta">${escapeHtml(metaText)}</span>
                     </div>
                     <div class="saved-board-row__actions">
-                        <button type="button" class="btn btn--ghost btn--sm" data-saved-action="edit">Muokkaa</button>
-                        <button type="button" class="btn btn--primary btn--sm" data-saved-action="load">Ota käyttöön</button>
-                        <button type="button" class="btn btn--danger-outline btn--sm" data-saved-action="delete">Poista</button>
+                        <button type="button" class="btn btn--ghost btn--sm" data-saved-action="edit">${escapeHtml(t('editor.saved_edit_btn'))}</button>
+                        <button type="button" class="btn btn--primary btn--sm" data-saved-action="load">${escapeHtml(t('editor.saved_load_btn'))}</button>
+                        <button type="button" class="btn btn--danger-outline btn--sm" data-saved-action="delete">${escapeHtml(t('editor.saved_delete_btn'))}</button>
                     </div>
                 </div>
             `;
@@ -1435,6 +1444,15 @@
     function applyState(state, meta) {
         if (!state) return;
         currentState = state;
+
+        if (window.JeopartyI18n && state.settings?.language) {
+            if (window.JeopartyI18n.getLang() !== state.settings.language) {
+                lastBoardSignature = '';
+                lastTeamsSignature = '';
+                lastEventsSignature = '';
+            }
+            window.JeopartyI18n.setLang(state.settings.language);
+        }
 
         if (Array.isArray(state.team_colors) && state.team_colors.length) {
             const incomingKey = state.team_colors.join(',');
@@ -2307,6 +2325,22 @@
         });
 
         // Settings
+        document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const lang = btn.getAttribute('data-lang-btn');
+                if (!lang) return;
+                if (window.JeopartyI18n) {
+                    lastBoardSignature = '';
+                    lastTeamsSignature = '';
+                    lastEventsSignature = '';
+                    window.JeopartyI18n.setLang(lang);
+                    if (currentState) applyState(currentState);
+                    if (editorDraftBoard) renderSavedBoardsList();
+                }
+                runAction(() => apiRequest('/api/host/settings', 'POST', { language: lang }));
+            });
+        });
+
         els.negativePenaltyToggle.addEventListener('change', () => {
             runAction(() => apiRequest('/api/host/settings', 'POST', {
                 negative_penalty: els.negativePenaltyToggle.checked

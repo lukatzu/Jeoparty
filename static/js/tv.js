@@ -8,12 +8,19 @@
 
     var VISUALIZER_BAR_COUNT = 24;
 
-    var PHASE_LABELS = {
-        lobby: 'AULA',
-        board: 'PELILAUTA',
-        clue: 'VIHJE',
-        finished: 'LOPPUTULOKSET'
-    };
+    function t(key, vars) {
+        return global.JeopartyI18n ? global.JeopartyI18n.t(key, vars) : key;
+    }
+
+    function getPhaseLabel(phase) {
+        var map = {
+            lobby: 'tv.phase_lobby',
+            board: 'tv.phase_board',
+            clue: 'tv.phase_clue',
+            finished: 'tv.phase_finished'
+        };
+        return map[phase] ? t(map[phase]) : String(phase || '').toUpperCase();
+    }
 
     // Cached DOM elements
     var dom = {};
@@ -75,20 +82,21 @@
     function formatNumber(n) {
         var num = Math.round(Number(n) || 0);
         try {
-            return num.toLocaleString('fi-FI');
+            var loc = global.JeopartyI18n ? global.JeopartyI18n.formatLocale() : 'fi-FI';
+            return num.toLocaleString(loc);
         } catch (_err) {
             return String(num);
         }
     }
 
     function formatPoints(n) {
-        return formatNumber(n) + ' p';
+        return t('common.points_short', { n: formatNumber(n) });
     }
 
     function formatSignedPoints(delta) {
         var num = Math.round(Number(delta) || 0);
         var sign = num > 0 ? '+' : '';
-        return sign + formatNumber(num) + ' p';
+        return t('common.points_short', { n: sign + formatNumber(num) });
     }
 
     function createCrownSvg() {
@@ -223,14 +231,14 @@
         if (dom.audioIconMuted) dom.audioIconMuted.classList.toggle('hidden', Boolean(ready));
         if (dom.audioIconReady) dom.audioIconReady.classList.toggle('hidden', !ready);
         if (dom.audioLabel) {
-            dom.audioLabel.textContent = ready ? 'ÄÄNET VALMIINA' : 'ÄÄNET MYKISTETTY';
+            dom.audioLabel.textContent = ready ? t('tv.audio_ready') : t('tv.audio_muted');
         }
     }
 
     async function handleUnlockClick() {
         if (!dom.unlockBtn) return;
         dom.unlockBtn.disabled = true;
-        if (dom.unlockStatus) dom.unlockStatus.textContent = 'Käynnistetään äänimoottoria...';
+        if (dom.unlockStatus) dom.unlockStatus.textContent = t('tv.unlock_starting');
 
         try {
             if (global.JeopartyAudio) {
@@ -256,7 +264,7 @@
             }
         } catch (_err) {
             if (dom.unlockStatus) {
-                dom.unlockStatus.textContent = 'Äänien käynnistys vaatii napsautuksen. Yritä uudelleen.';
+                dom.unlockStatus.textContent = t('tv.unlock_retry');
             }
             dom.unlockBtn.disabled = false;
         }
@@ -309,13 +317,13 @@
         dom.syncPill.classList.remove('status-connected', 'status-reconnecting', 'status-offline');
         if (status === 'connected') {
             dom.syncPill.classList.add('status-connected');
-            dom.syncLabel.textContent = 'LIVE';
+            dom.syncLabel.textContent = t('tv.sync_live');
         } else if (status === 'offline') {
             dom.syncPill.classList.add('status-offline');
-            dom.syncLabel.textContent = 'EI YHTEYTTÄ';
+            dom.syncLabel.textContent = t('tv.sync_offline');
         } else {
             dom.syncPill.classList.add('status-reconnecting');
-            dom.syncLabel.textContent = 'YHDISTETÄÄN';
+            dom.syncLabel.textContent = t('tv.sync_reconnecting');
         }
     }
 
@@ -326,7 +334,7 @@
     function renderBroadcastHeader(state) {
         var phase = state.phase || 'lobby';
         if (dom.phaseBadge) {
-            dom.phaseBadge.textContent = PHASE_LABELS[phase] || phase.toUpperCase();
+            dom.phaseBadge.textContent = getPhaseLabel(phase);
         }
         if (dom.headerBoardTitle) {
             var title = (state.board_title || '').trim();
@@ -347,17 +355,17 @@
         if (dom.lobbySubtitle) {
             dom.lobbySubtitle.textContent =
                 (state.board_subtitle && state.board_subtitle.trim()) ||
-                'Tunnista kappaleet, nappaa pisteet ja hallitse pelilautaa';
+                t('tv.lobby_default_sub');
         }
 
         var teams = Array.isArray(state.teams) ? state.teams : [];
         if (dom.lobbyTeamCount) {
             dom.lobbyTeamCount.textContent =
-                teams.length === 1 ? '1 TIIMI MUKANA' : teams.length + ' TIIMIÄ MUKANA';
+                teams.length === 1 ? t('tv.team_count_one') : t('tv.team_count_many', { n: teams.length });
         }
 
-        var nextSig = JSON.stringify(teams.map(function (t) {
-            return [t.id, t.name, t.color, t.score];
+        var nextSig = JSON.stringify(teams.map(function (tItem) {
+            return [tItem.id, tItem.name, tItem.color, tItem.score];
         }));
         if (nextSig === sigLobby) return;
         sigLobby = nextSig;
@@ -369,7 +377,7 @@
             var empty = el(
                 'div',
                 'lobby-empty-card',
-                'Odotetaan tiimejä liittymään peliin yllä olevasta osoitteesta...'
+                t('tv.lobby_empty')
             );
             dom.lobbyTeams.appendChild(empty);
             return;
@@ -378,8 +386,8 @@
         teams.forEach(function (team) {
             var card = el('div', 'lobby-team-card');
             card.style.setProperty('--team-color', safeColor(team.color));
-            var name = el('div', 'lobby-team-name', team.name || 'Tiimi');
-            var badgeText = team.score ? formatPoints(team.score) : 'VALMIINA';
+            var name = el('div', 'lobby-team-name', team.name || t('common.team_fallback'));
+            var badgeText = team.score ? formatPoints(team.score) : t('tv.team_ready');
             var badge = el('span', 'lobby-team-badge', badgeText);
             card.appendChild(name);
             card.appendChild(badge);
@@ -445,11 +453,11 @@
 
     function formatJudgmentSummary(j) {
         if (!j) return '';
-        var teamName = j.team_name || 'Tiimi';
+        var teamName = j.team_name || t('common.team_fallback');
         var delta = formatSignedPoints(j.points_delta);
-        if (j.result === 'full') return 'OIKEIN! ' + teamName + ' (' + delta + ')';
-        if (j.result === 'half') return 'PUOLIKAS! ' + teamName + ' (' + delta + ')';
-        return 'VÄÄRIN — ' + teamName + ' (' + delta + ')';
+        if (j.result === 'full') return t('tv.judge_full', { team: teamName, delta: delta });
+        if (j.result === 'half') return t('tv.judge_half', { team: teamName, delta: delta });
+        return t('tv.judge_wrong', { team: teamName, delta: delta });
     }
 
     function renderClue(state, isInitialSnapshot) {
@@ -473,9 +481,9 @@
         if (dom.clueValuePill) {
             if (clue.is_daily_double) {
                 if (clue.status === 'daily_double_wager' || clue.wager === null || clue.wager === undefined) {
-                    dom.clueValuePill.textContent = 'TUPLAPOTTI';
+                    dom.clueValuePill.textContent = t('tv.dd_short_pill');
                 } else {
-                    dom.clueValuePill.textContent = 'TUPLAPOTTI • Panos: ' + formatPoints(clue.wager);
+                    dom.clueValuePill.textContent = t('tv.dd_wager_pill', { wager: formatNumber(clue.wager) });
                 }
             } else {
                 dom.clueValuePill.textContent = formatPoints(clue.value);
@@ -486,7 +494,7 @@
                 var rem = clue.remaining_points !== undefined && clue.remaining_points !== null
                     ? clue.remaining_points
                     : Math.round((clue.wager || clue.value || 0) / 2);
-                dom.clueHalfPill.textContent = 'Puolikas jaettu — jäljellä ' + formatPoints(rem);
+                dom.clueHalfPill.textContent = t('tv.half_pill', { pts: formatNumber(rem) });
                 dom.clueHalfPill.classList.remove('hidden');
             } else {
                 dom.clueHalfPill.classList.add('hidden');
@@ -513,8 +521,10 @@
             }
             if (dom.ddWagerRange) {
                 if (clue.wager_min !== undefined && clue.wager_max !== undefined) {
-                    dom.ddWagerRange.textContent =
-                        'Sallittu panos: ' + formatNumber(clue.wager_min) + ' – ' + formatPoints(clue.wager_max);
+                    dom.ddWagerRange.textContent = t('tv.dd_wager_range', {
+                        min: formatNumber(clue.wager_min),
+                        max: formatNumber(clue.wager_max)
+                    });
                     dom.ddWagerRange.classList.remove('hidden');
                 } else {
                     dom.ddWagerRange.classList.add('hidden');
@@ -529,13 +539,13 @@
             if (dom.clueStatusPill) {
                 dom.clueStatusPill.classList.remove('is-open', 'is-locked', 'is-steal');
                 if (status === 'awaiting_resume') {
-                    dom.clueStatusPill.textContent = 'RYÖSTÖMAHDOLLISUUS!';
+                    dom.clueStatusPill.textContent = t('tv.status_steal_ready');
                     dom.clueStatusPill.classList.add('is-steal');
                 } else if (clue.buzzers_open) {
-                    dom.clueStatusPill.textContent = 'KUUNTELE & PAINA!';
+                    dom.clueStatusPill.textContent = t('tv.status_listen');
                     dom.clueStatusPill.classList.add('is-open');
                 } else {
-                    dom.clueStatusPill.textContent = 'PAINIKKEET LUKITTU';
+                    dom.clueStatusPill.textContent = t('tv.status_wait_host');
                     dom.clueStatusPill.classList.add('is-locked');
                 }
             }
@@ -558,7 +568,7 @@
                 dom.buzzedSpotlight.style.setProperty('--team-color', teamColor);
             }
             if (dom.buzzedTeamTitle) {
-                dom.buzzedTeamTitle.textContent = (clue.buzzed_team_name || 'Tiimi') + ' VASTAA!';
+                dom.buzzedTeamTitle.textContent = t('tv.buzzed_team', { team: clue.buzzed_team_name || t('common.team_fallback') });
             }
 
             var buzzKey = [
@@ -860,6 +870,15 @@
     function renderState(state, meta) {
         if (!state || typeof state !== 'object') return;
         currentState = state;
+        if (global.JeopartyI18n && state.settings && state.settings.language) {
+            if (global.JeopartyI18n.getLang() !== state.settings.language) {
+                sigLobby = '';
+                sigBoard = '';
+                sigFinished = '';
+                sigScoreboard = '';
+            }
+            global.JeopartyI18n.setLang(state.settings.language);
+        }
         if (meta && typeof meta.clockOffsetMs === 'number' && Number.isFinite(meta.clockOffsetMs)) {
             clockOffsetMs = meta.clockOffsetMs;
         }
